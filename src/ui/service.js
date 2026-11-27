@@ -219,6 +219,22 @@ async function manuscriptMapFor(p, run) {
   return readDocx(mData.data, { fileName: mEntry.name, version: mEntry.version });
 }
 
+/**
+ * يحفظ نتيجة فحص واحد بعد إعادة قراءة التشغيل من قاعدة البيانات، فلا يمسح نتيجة فحص آخر انتهى أثناء انتظاره.
+ * قبل 0.10.1 كان تشغيل فحصين معًا يجعل آخرهما انتهاءً يكتب نسخة قديمة فوق نتيجة الآخر.
+ * يأخذ من `local` ملاحظات الفحص وبنده وقسمه فقط، ويدمجها في أحدث نسخة محفوظة.
+ */
+export async function persistSection(runId, local, { isOwn, checkId, key, setModel = false }) {
+  const fresh = await db.get('runs', runId);
+  fresh.findings = [...fresh.findings.filter((f) => !isOwn(f)), ...local.findings.filter(isOwn)];
+  fresh.checks = [...fresh.checks.filter((c) => c.id !== checkId), ...local.checks.filter((c) => c.id === checkId)];
+  fresh[key] = local[key];
+  fresh.contexts = { ...(fresh.contexts || {}), ...(local.contexts || {}) };
+  if (setModel && local.model) fresh.model = local.model;
+  await db.put('runs', fresh);
+  return fresh;
+}
+
 /** ملخص ما سيُرسل قبل الموافقة (لا يرسل شيئًا). */
 export async function contextualPreview(projectId, runId) {
   const p = await getProject(projectId);
@@ -236,7 +252,9 @@ export async function runContextualFor(projectId, runId, { provider, lang, demo 
   const p = await getProject(projectId);
   const run = await db.get('runs', runId);
   const map = await manuscriptMapFor(p, run);
-  const base = run.findings.filter((f) => f.method !== 'contextual');
+  // بالمفتاح لا بطريقة التحقق: ملاحظات تطابق الاستشهاد طريقتها «سياقي» أيضًا ولا يجوز أن يمسحها هذا الفحص.
+  const isCtx = (f) => String(f.key).startsWith('review:ctx:');
+  const base = run.findings.filter((f) => !isCtx(f));
   const checks = run.checks.filter((c) => c.id !== 'contextual');
   const name = { ar: 'التحليل السياقي بالذكاء الاصطناعي', en: 'Contextual AI analysis' };
   const startedAt = new Date().toISOString();
@@ -266,20 +284,22 @@ export async function runContextualFor(projectId, runId, { provider, lang, demo 
     run.checks = checks;
     run.findings = base;
     run.contextual = { at: startedAt, demo: !!demo, failed: e.code || e.message };
-    await db.put('runs', run);
+    await persistSection(runId, run, { isOwn: isCtx, checkId: 'contextual', key: 'contextual', setModel: !demo });
     throw e;
   }
-  await db.put('runs', run);
-  return run;
+  return persistSection(runId, run, { isOwn: isCtx, checkId: 'contextual', key: 'contextual', setModel: !demo });
 }
 
 /** ترجمة ملاحظات التحليل السياقي للغة أخرى عند الطلب، وحفظها مع التشغيل (تُدفع مرة واحدة). */
 export async function translateContextualFor(projectId, runId, { provider, target }) {
   const run = await db.get('runs', runId);
   const r = await translateFindings({ findings: run.findings, target, provider });
-  run.contextual = run.contextual || {};
-  run.contextual.translations = { ...(run.contextual.translations || {}), [target]: { at: new Date().toISOString(), model: r.model, promptVersion: r.promptVersion, applied: r.applied.length, failed: r.failed } };
-  await db.put('runs', run);
+  const fresh = await db.get('runs', runId);
+  const done = new Map(run.findings.filter((f) => r.applied.includes(f.id)).map((f) => [f.id, f]));
+  fresh.findings = fresh.findings.map((f) => done.get(f.id) || f);
+  fresh.contextual = fresh.contextual || {};
+  fresh.contextual.translations = { ...(fresh.contextual.translations || {}), [target]: { at: new Date().toISOString(), model: r.model, promptVersion: r.promptVersion, applied: r.applied.length, failed: r.failed } };
+  await db.put('runs', fresh);
   return r;
 }
 
@@ -364,10 +384,11 @@ export async function draftRepliesFor(projectId, runId, { provider, lang, demo, 
   const p = await getProject(projectId); const run = await db.get('runs', runId);
   const { A, B } = await compareMaps(p, run);
   const r = await runReplyDrafts({ rows: run.compare.rows, A, B, provider, lang, replyLang });
-  run.compare.drafts = r.drafts;
-  run.compare.draftsMeta = { at: new Date().toISOString(), demo: !!demo, replyLang, model: r.model, promptVersion: r.promptVersion, omitted: r.packet.omitted, accepted: Object.values(r.drafts).filter((d) => d.ok).length, rejected: Object.values(r.drafts).filter((d) => !d.ok).length };
-  await db.put('runs', run);
-  return run;
+  const fresh = await db.get('runs', runId);
+  fresh.compare.drafts = r.drafts;
+  fresh.compare.draftsMeta = { at: new Date().toISOString(), demo: !!demo, replyLang, model: r.model, promptVersion: r.promptVersion, omitted: r.packet.omitted, accepted: Object.values(r.drafts).filter((d) => d.ok).length, rejected: Object.values(r.drafts).filter((d) => !d.ok).length };
+  await db.put('runs', fresh);
+  return fresh;
 }
 
 export async function setDraftDecision(runId, id, decision) {
@@ -406,8 +427,7 @@ export async function runCitationMatchFor(projectId, runId, { provider, lang, de
         en: 'No numeric citations linked to list references were found. Author–year style is not supported by this check.' } });
       run.checks = checks; run.findings = base;
       run.citationMatch = { at: startedAt, demo: !!demo, pairs: 0, info };
-      await db.put('runs', run);
-      return run;
+      return persistSection(runId, run, { isOwn: (f) => String(f.key).startsWith('review:citation_mismatch:'), checkId: 'citation_match', key: 'citationMatch', setModel: !demo });
     }
     const r = await runCitationMatch({ pairs, ms: map, provider, lang });
     const { verified, rejected: badEv } = verifyAll(r.findings, { manuscript: map });
@@ -434,11 +454,10 @@ export async function runCitationMatchFor(projectId, runId, { provider, lang, de
     checks.push({ id: 'citation_match', name, status: 'failed', reason: { ar: `تعذر فحص تطابق الاستشهادات (${e.code || e.message}). هذا لا يعني أن الإسناد صحيح.`, en: `Citation–reference check failed (${e.code || e.message}). This does not mean the citations are correct.` } });
     run.checks = checks; run.findings = base;
     run.citationMatch = { at: startedAt, demo: !!demo, failed: e.code || e.message };
-    await db.put('runs', run);
+    await persistSection(runId, run, { isOwn: (f) => String(f.key).startsWith('review:citation_mismatch:'), checkId: 'citation_match', key: 'citationMatch', setModel: !demo });
     throw e;
   }
-  await db.put('runs', run);
-  return run;
+  return persistSection(runId, run, { isOwn: (f) => String(f.key).startsWith('review:citation_mismatch:'), checkId: 'citation_match', key: 'citationMatch', setModel: !demo });
 }
 
 /** ملخص ما سيُطلب من Crossref (لا يتصل بشيء). */
@@ -470,8 +489,7 @@ export async function runReferenceCheckFor(projectId, runId, { onProgress = null
         en: `None of the ${info.references} references carries a DOI, so there is nothing to verify externally.` } });
       run.checks = checks; run.findings = base;
       run.referenceCheck = { at: startedAt, info };
-      await db.put('runs', run);
-      return run;
+      return persistSection(runId, run, { isOwn: (f) => String(f.key).startsWith('review:ref_doi_') || String(f.key).startsWith('review:ref_data_'), checkId: 'reference_data', key: 'referenceCheck' });
     }
     const r = await runReferenceCheck({ items, ms: map, onProgress });
     const { verified, rejected: badEv } = verifyAll(r.findings, { manuscript: map });
@@ -495,9 +513,8 @@ export async function runReferenceCheckFor(projectId, runId, { onProgress = null
     checks.push({ id: 'reference_data', name, status: 'failed', reason: { ar: `تعذر التحقق من بيانات المراجع (${e.code || e.message}). هذا لا يعني أن بيانات المراجع صحيحة.`, en: `Reference data check failed (${e.code || e.message}). This does not mean the reference data is correct.` } });
     run.checks = checks; run.findings = base;
     run.referenceCheck = { at: startedAt, failed: e.code || e.message };
-    await db.put('runs', run);
+    await persistSection(runId, run, { isOwn: (f) => String(f.key).startsWith('review:ref_doi_') || String(f.key).startsWith('review:ref_data_'), checkId: 'reference_data', key: 'referenceCheck' });
     throw e;
   }
-  await db.put('runs', run);
-  return run;
+  return persistSection(runId, run, { isOwn: (f) => String(f.key).startsWith('review:ref_doi_') || String(f.key).startsWith('review:ref_data_'), checkId: 'reference_data', key: 'referenceCheck' });
 }
