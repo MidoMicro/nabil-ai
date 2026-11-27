@@ -10,6 +10,7 @@ import { readDocx } from '../readers/docx.js';
 import { buildPacket, runContextual, sectionNames, translateFindings } from '../ai/contextual.js';
 import { verifyAll } from '../engine/verify.js';
 import { runCompare, COMPARE_VERSION } from '../engine/compare.js';
+import { runReplyDrafts } from '../ai/replies.js';
 import { readAny } from '../engine/run.js';
 import { ENGINE_VERSION, RULES_VERSION } from '../engine/model.js';
 
@@ -334,5 +335,39 @@ export async function runCompareProject(projectId, { a = null, b = null } = {}) 
   fresh.runIds.push(run.id);
   fresh.path = 'compare';
   await updateProject(fresh);
+  return run;
+}
+
+
+// ===================== المرحلة 4ب: مسودات الردود =====================
+async function compareMaps(p, run) {
+  const eA = p.files.manuscript.find((f) => f.version === run.fileVersions.original);
+  const eB = p.files.manuscript.find((f) => f.version === run.fileVersions.manuscript);
+  const [dA, dB] = await Promise.all([db.get('files', eA.fileId), db.get('files', eB.fileId)]);
+  return { A: await readDocx(dA.data, { fileName: eA.name, version: eA.version }), B: await readDocx(dB.data, { fileName: eB.name, version: eB.version }) };
+}
+
+/** ملخص ما سيُرسل لاقتراح الردود (لا يرسل شيئًا). */
+export async function replyPreview(projectId, runId) {
+  const p = await getProject(projectId); const run = await db.get('runs', runId);
+  const { B } = await compareMaps(p, run);
+  const { buildReplyPacket } = await import('../ai/replies.js');
+  const pk = buildReplyPacket(run.compare.rows, B);
+  return { items: pk.items.length, paragraphs: pk.items.reduce((n, x) => n + x.context.length, 0), chars: pk.chars, omitted: pk.omitted };
+}
+
+export async function draftRepliesFor(projectId, runId, { provider, lang, demo }) {
+  const p = await getProject(projectId); const run = await db.get('runs', runId);
+  const { A, B } = await compareMaps(p, run);
+  const r = await runReplyDrafts({ rows: run.compare.rows, A, B, provider, lang });
+  run.compare.drafts = r.drafts;
+  run.compare.draftsMeta = { at: new Date().toISOString(), demo: !!demo, model: r.model, promptVersion: r.promptVersion, omitted: r.packet.omitted, accepted: Object.values(r.drafts).filter((d) => d.ok).length, rejected: Object.values(r.drafts).filter((d) => !d.ok).length };
+  await db.put('runs', run);
+  return run;
+}
+
+export async function setDraftDecision(runId, id, decision) {
+  const run = await db.get('runs', runId);
+  if (run?.compare?.drafts?.[id]?.ok) { run.compare.drafts[id].decision = decision; await db.put('runs', run); }
   return run;
 }

@@ -1,9 +1,11 @@
 // المرحلة 4: بطاقة مقارنة النسخ وجدول متابعة التعليقات وتنزيل خطاب الرد.
 import { h, download, toast } from './dom.js';
 import * as svc from './service.js';
-import { getLang } from './i18n.js';
+import { getLang, fmtDate } from './i18n.js';
 import { icon } from './icons.js';
 import { STATUS } from '../engine/model.js';
+import { getSettings, isConnected, ensureConsent, errorText } from './academic-view.js';
+import { demoReplyProvider, proxyReplyProvider } from '../ai/replies.js';
 
 const S = {
   ar: {
@@ -13,6 +15,12 @@ const S = {
     letter: 'تنزيل مسودة خطاب الرد + جدول المتابعة (Word)', letterLang: 'لغة العناوين في الخطاب',
     notReady: 'خطاب الرد ليس جاهزًا للإرسال: {n} بند يحتاج تعديلًا أو قرارًا أو تحققًا. سيظهر مظللًا بالأصفر في الملف.', ready: 'كل البنود متحقق منها أو ردود مبررة؛ تبقى الصياغة النهائية لاعتماد المؤلفين.',
     honest: 'البرنامج لا يكتب «أضفنا» أو «صححنا» نيابة عنك. يُنقل ردك كما كتبته، ويُنبَّه على ما لم يظهر في النسخة المعدلة.',
+    dTitle: 'مسودات الردود المقترحة', dSub: 'لكل تعليق: رد مهني مقترح، واقتراح تعديل في المخطوطة إن أمكن، وسؤال لك عند نقص البيانات. لا يُستخدم أي اقتراح إلا بعد قبولك. البرنامج يحجب أي مسودة تدّعي تنفيذ تعديل غير موجود أو تذكر رقمًا أو شكلًا من خارج المصادر.',
+    dRun: 'اقترح ردودًا', dRerun: 'أعد الاقتراح', dBusy: 'جارٍ إعداد المسودات… قد يستغرق دقيقة.', dDemo: 'معاينة تجريبية — قوالب ثابتة بدون ذكاء اصطناعي', dLive: 'سيُستخدم Claude عبر خادمك الوسيط',
+    dMeta: 'آخر اقتراح: {d} — النموذج: {m} — مقبولة برمجيًا: {a}، محجوبة: {r}', dReply: 'الرد المقترح', dEdit: 'اقتراح تعديل المخطوطة', dCur: 'الحالي', dProp: 'المقترح', dQ: 'سؤال للمؤلف',
+    dAccept: 'استخدم هذا الرد', dReject: 'ارفض', dAccepted: 'مقبول — سيُستخدم في الخطاب', dRejected: 'مرفوض', dBlocked: 'محجوبة', dPlace: 'فيها خانات بين [ ] تحتاج إكمالك قبل الإرسال.',
+    dConfirm: 'سيُرسل إلى Claude عبر خادمك الوسيط: {n} تعليقًا مع ردودك ونحو {p} فقرة ذات صلة من النسخة المعدلة (≈ {c} حرف). لا تُرسل المراجع ولا الملفات كاملة.', dSend: 'أرسل', dCancel: 'إلغاء',
+    rs: { claims_unverified_action: 'تدّعي تنفيذ تعديل غير موجود في النسخة المعدلة', number_not_in_sources: 'رقم غير موجود في المصادر', unknown_figure: 'شكل غير موجود', unknown_table: 'جدول غير موجود', edit_unit_not_sent: 'موضع تعديل لم يُرسل', edit_quote_not_found: 'النص الحالي غير موجود حرفيًا', edit_empty: 'تعديل فارغ', edit_number_not_in_sources: 'رقم جديد في التعديل', empty: 'فارغة', missing: 'لم يرجع المزود مسودة' },
   },
   en: {
     title: 'Version comparison & reviewer response', versions: 'Original: {a} (version {va}) → Revised: {b} (version {vb})',
@@ -21,6 +29,12 @@ const S = {
     letter: 'Download draft response letter + tracking table (Word)', letterLang: 'Letter heading language',
     notReady: 'The response letter is not ready to send: {n} item(s) need a change, decision or verification. They are highlighted in yellow in the file.', ready: 'All items are verified or justified replies; final wording still needs the authors’ approval.',
     honest: 'The app never writes “we added” or “we corrected” for you. Your reply is copied as written, with a warning where the change is not found in the revised version.',
+    dTitle: 'Suggested reply drafts', dSub: 'For each comment: a suggested professional reply, a manuscript edit where possible, and a question for you when data is missing. Nothing is used until you accept it. Drafts that claim a change not in the revised version, or cite a number, figure or table not in the sources, are withheld.',
+    dRun: 'Suggest replies', dRerun: 'Suggest again', dBusy: 'Preparing drafts… this may take a minute.', dDemo: 'Demo preview — fixed templates, no AI', dLive: 'Claude will be used via your proxy',
+    dMeta: 'Last run: {d} — model: {m} — passed checks: {a}, withheld: {r}', dReply: 'Suggested reply', dEdit: 'Suggested manuscript edit', dCur: 'Current', dProp: 'Proposed', dQ: 'Question for the author',
+    dAccept: 'Use this reply', dReject: 'Reject', dAccepted: 'Accepted — will be used in the letter', dRejected: 'Rejected', dBlocked: 'Withheld', dPlace: 'Contains [ ] placeholders you must complete before sending.',
+    dConfirm: 'Will be sent to Claude via your proxy: {n} comment(s) with your replies and about {p} related paragraph(s) from the revised version (≈ {c} characters). References and whole files are not sent.', dSend: 'Send', dCancel: 'Cancel',
+    rs: { claims_unverified_action: 'claims a change not found in the revised version', number_not_in_sources: 'number not in the sources', unknown_figure: 'unknown figure', unknown_table: 'unknown table', edit_unit_not_sent: 'edit location not sent', edit_quote_not_found: 'current text not found verbatim', edit_empty: 'empty edit', edit_number_not_in_sources: 'new number in edit', empty: 'empty', missing: 'no draft returned' },
   },
 };
 const C = (k, v) => { let s = S[getLang()][k] ?? S.ar[k]; if (v && typeof s === 'string') for (const [a, b] of Object.entries(v)) s = s.replaceAll(`{${a}}`, String(b)); return s; };
@@ -68,10 +82,72 @@ export function compareView(p, run, rerender = () => {}, onRun = null) {
       h('tbody', {}, cmp.rows.map((r) => h('tr', {},
         h('td', { dir: 'ltr' }, r.id),
         h('td', { class: 'cmt', dir: 'auto' }, cut(r.comment, 180)),
-        h('td', { class: 'cmt', dir: 'auto' }, r.response ? cut(r.response, 160) : h('span', { class: 'muted' }, C('noReply'))),
+        h('td', { class: 'cmt', dir: 'auto' }, (() => { const d = cmp.drafts?.[r.id]; const txt = d?.ok && d.decision === 'accepted' ? d.reply : r.response; return txt ? [cut(txt, 160), d?.ok && d.decision === 'accepted' ? h('span', { class: 'chip chip-ai' }, '✨') : null] : h('span', { class: 'muted' }, C('noReply')); })()),
         h('td', {}, h('span', { class: `chip st-${r.status}` }, STATUS[r.status]?.[lang] || r.status)),
         h('td', { class: 'small' }, r.location ? (r.location.label[lang] || r.location.label.en) : C('none')),
       ))),
     )),
+    draftsSection(p, run, rerender),
+  );
+}
+
+const dBusy = { on: false };
+const reasonText = (r) => { const [k, x] = r.split(':'); const rs = C('rs'); return rs[k] ? `${rs[k]}${x ? ` (${x})` : ''}` : r; };
+
+function confirmBox(text) {
+  return new Promise((resolve) => {
+    const close = (v) => { ov.remove(); resolve(v); };
+    const ov = h('div', { class: 'guide-overlay show', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'guide consent' }, h('h2', {}, icon('shield', 22), ' ', C('dTitle')), h('p', {}, text),
+        h('div', { class: 'guide-actions' }, h('button', { class: 'btn btn-primary', onclick: () => close(true) }, C('dSend')), h('button', { class: 'btn', onclick: () => close(false) }, C('dCancel')))));
+    document.body.appendChild(ov);
+  });
+}
+
+function draftsSection(p, run, rerender) {
+  const cmp = run.compare; const live = isConnected(); const meta = cmp.draftsMeta; const drafts = cmp.drafts || {};
+  const go = async () => {
+    if (dBusy.on) return;
+    if (live) {
+      const pv = await svc.replyPreview(p.id, run.id);
+      if (!(await confirmBox(C('dConfirm', { n: pv.items, p: pv.paragraphs, c: pv.chars })))) return;
+      if (!(await ensureConsent())) return;
+    }
+    dBusy.on = true; rerender();
+    try {
+      const st = getSettings();
+      const provider = live ? proxyReplyProvider({ url: st.proxyUrl, accessCode: st.accessCode }) : demoReplyProvider;
+      await svc.draftRepliesFor(p.id, run.id, { provider, lang: getLang(), demo: !live });
+    } catch (e) { toast(errorText(e), 'err'); }
+    dBusy.on = false; rerender();
+  };
+  const decide = async (id, d) => { await svc.setDraftDecision(run.id, id, d); rerender(); };
+  return h('div', { class: 'drafts' },
+    h('div', { class: 'row between wrap' },
+      h('div', {}, h('h4', {}, icon('sparkle', 16), ' ', C('dTitle')), h('span', { class: `badge ${live ? 'badge-safe' : 'badge-dev'}` }, live ? C('dLive') : C('dDemo'))),
+      h('button', { class: 'btn btn-accent', disabled: dBusy.on, onclick: go }, icon('play', 16), meta ? C('dRerun') : C('dRun')),
+    ),
+    h('p', { class: 'muted small' }, C('dSub')),
+    dBusy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, C('dBusy'))),
+    meta && h('div', { class: 'muted small' }, C('dMeta', { d: fmtDate(meta.at), m: meta.model || '—', a: meta.accepted, r: meta.rejected })),
+    meta?.demo && h('div', { class: 'alert alert-dev small' }, C('dDemo')),
+    meta && cmp.rows.filter((r) => drafts[r.id]).map((r) => {
+      const d = drafts[r.id];
+      return h('div', { class: `draft ${d.decision}` },
+        h('div', { class: 'row gap wrap' }, h('strong', { dir: 'ltr' }, r.id), h('span', { class: `chip st-${r.status}` }, STATUS[r.status]?.[getLang()] || r.status),
+          !d.ok ? h('span', { class: 'chip st-pending_edit' }, C('dBlocked')) : d.decision === 'accepted' ? h('span', { class: 'chip st-verified_edit' }, C('dAccepted')) : d.decision === 'rejected' ? h('span', { class: 'chip' }, C('dRejected')) : null),
+        h('div', { class: 'muted small', dir: 'auto' }, cut(r.comment, 200)),
+        d.ok ? [
+          h('div', { class: 'label' }, C('dReply')), h('blockquote', { dir: 'auto' }, d.reply),
+          /\[[^\]]+\]/.test(d.reply) && h('div', { class: 'small warn' }, C('dPlace')),
+          d.edit && [h('div', { class: 'label' }, C('dEdit'), ' — ', h('span', { class: 'muted' }, d.edit.label)),
+            h('div', { class: 'edit-pair' }, h('div', {}, h('div', { class: 'muted small' }, C('dCur')), h('blockquote', { dir: 'auto' }, d.edit.current)), h('div', {}, h('div', { class: 'muted small' }, C('dProp')), h('blockquote', { dir: 'auto', class: 'prop' }, d.edit.proposed)))],
+          d.question && [h('div', { class: 'label' }, C('dQ')), h('div', { dir: 'auto' }, d.question)],
+          h('div', { class: 'row gap' },
+            h('button', { class: 'btn btn-sm btn-primary', disabled: d.decision === 'accepted', onclick: () => decide(r.id, 'accepted') }, C('dAccept')),
+            h('button', { class: 'btn btn-sm', disabled: d.decision === 'rejected', onclick: () => decide(r.id, 'rejected') }, C('dReject'))),
+        ] : h('div', { class: 'small' }, d.reasons.map(reasonText).join('، ')),
+      );
+    }),
   );
 }

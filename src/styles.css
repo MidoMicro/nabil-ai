@@ -313,3 +313,12 @@ details[open].card summary::before { transform: rotate(90deg); }
 .track-table th { background: #f4f6f9; }
 .track-table td.cmt { max-width: 340px; }
 .cmp-stats { display: flex; flex-wrap: wrap; gap: .5rem; margin: .4rem 0; }
+.drafts { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .8rem; }
+.draft { border: 1px solid var(--line); border-radius: 10px; padding: .7rem .8rem; margin: .6rem 0; }
+.draft.accepted { border-color: #bfe3cc; background: #f6fbf8; }
+.draft.rejected { opacity: .65; }
+.draft blockquote { margin: .3rem 0; padding: .4rem .6rem; background: #f7f8fa; border-inline-start: 3px solid var(--line); }
+.draft blockquote.prop { border-inline-start-color: var(--ok); }
+.edit-pair { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.small.warn { color: var(--warn); }
+@media (max-width: 700px) { .edit-pair { grid-template-columns: 1fr; } }

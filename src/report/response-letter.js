@@ -36,7 +36,10 @@ export async function buildResponseLetter({ project, run, lang = 'en', blob = fa
     return new Paragraph({ bidirectional: dir, alignment: dir ? AlignmentType.RIGHT : AlignmentType.LEFT, heading: o.heading, spacing: { after: o.after ?? 100 },
       children: arr.map((x) => (typeof x === 'string' ? R(x, { ...o, rtl: dir }) : x)) });
   };
-  const pending = cmp.rows.some((r) => !['verified_edit', 'justified_reply'].includes(r.status) || !r.response);
+  // الرد الفعلي: مسودة مقبولة من المؤلف، وإلا رد المؤلف نفسه. أي [ ] متبقية تعني أن الرد غير مكتمل.
+  const replyOf = (r) => { const d = cmp.drafts?.[r.id]; return d?.ok && d.decision === 'accepted' ? d.reply : r.response; };
+  const okOf = (r) => ['verified_edit', 'justified_reply'].includes(r.status) && !!replyOf(r) && !/\[[^\]]+\]/.test(replyOf(r));
+  const pending = cmp.rows.some((r) => !okOf(r));
   const children = [];
   children.push(P(t.title, { bold: true, size: 36, heading: HeadingLevel.TITLE }));
   children.push(P(pending ? t.working : t.draft, { bold: true, color: pending ? 'B00020' : '555555', hl: pending }));
@@ -50,9 +53,9 @@ export async function buildResponseLetter({ project, run, lang = 'en', blob = fa
       lastGroup = r.group.id;
       children.push(P(r.group.type === 'editor' ? t.editor : r.group.type === 'reviewer' ? `${t.reviewer} ${r.group.n}` : t.general, { heading: HeadingLevel.HEADING_1, bold: true, size: 28, after: 140 }));
     }
-    const ok = ['verified_edit', 'justified_reply'].includes(r.status) && r.response;
+    const ok = okOf(r); const reply = replyOf(r);
     children.push(P([R(`${t.comment} ${r.num}: `, { bold: true, rtl: hasArabic(r.comment) }), R(r.comment, { rtl: hasArabic(r.comment) })], { auto: true, probe: r.comment }));
-    children.push(P([R(`${t.response}: `, { bold: true, rtl: hasArabic(r.response || '') }), r.response ? R(r.response, { rtl: hasArabic(r.response), hl: !ok }) : R(t.noResponse, { hl: true, rtl })], { auto: true, probe: r.response || t.noResponse }));
+    children.push(P([R(`${t.response}: `, { bold: true, rtl: hasArabic(reply || '') }), reply ? R(reply, { rtl: hasArabic(reply), hl: !ok }) : R(t.noResponse, { hl: true, rtl })], { auto: true, probe: reply || t.noResponse }));
     children.push(P([R(`${t.location}: `, { bold: true, rtl }), r.location ? R(r.location.label[lang] || r.location.label.en, { rtl }) : R(t.noLocation, { hl: true, rtl })], {}));
     if (!ok) children.push(P([R(`${t.check} — ${REQ_STATUS[r.status][lang]}: `, { bold: true, hl: true, rtl }), R(r.reason[lang], { hl: true, rtl }), ...r.notes.map((n) => R(` ${n[lang]}`, { hl: true, rtl }))], { size: 20 }));
     children.push(P('', { after: 160 }));
@@ -68,7 +71,7 @@ export async function buildResponseLetter({ project, run, lang = 'en', blob = fa
   });
   const rows = [new TableRow({ tableHeader: true, children: [cell(t.id, { w: 10, bold: true, fill: 'EEF2F7' }), cell(t.comment, { w: 34, bold: true, fill: 'EEF2F7' }), cell(t.status, { w: 18, bold: true, fill: 'EEF2F7' }), cell(t.location, { w: 18, bold: true, fill: 'EEF2F7' }), cell(t.note, { w: 20, bold: true, fill: 'EEF2F7' })] })];
   for (const r of cmp.rows) {
-    const ok = ['verified_edit', 'justified_reply'].includes(r.status) && r.response;
+    const ok = okOf(r);
     rows.push(new TableRow({ children: [
       cell(r.id, { w: 10 }), cell(r.comment.length > 160 ? `${r.comment.slice(0, 160)}…` : r.comment, { w: 34 }),
       cell(REQ_STATUS[r.status][lang], { w: 18, fill: ok ? 'E8F5EC' : 'FFF4CC' }), cell(r.location ? (r.location.label[lang] || r.location.label.en) : '—', { w: 18 }), cell(r.reason[lang], { w: 20 }),
