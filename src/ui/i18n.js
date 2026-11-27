@@ -70,7 +70,7 @@ const T = {
   },
   en: {
     appTagline: 'An academic assistant for reviewing manuscripts and preparing them for publication',
-    devBadge: 'Development build — Phase 4',
+    devBadge: 'Development build',
     safeBadge: 'Processed on your device',
     safeTitle: 'Files are never sent to a server. Reading and checking happen inside this browser.',
     footer: 'Checks are programmatic and run on your device; files stay in this browser. AI is used only in Academic Style, after your consent.',
