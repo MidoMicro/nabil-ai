@@ -10,7 +10,7 @@ import { SECTION_TITLES } from '../readers/sections.js';
 /** أسماء الأقسام للعرض. */
 export const sectionNames = (keys, lang) => keys.map((k) => SECTION_TITLES[k]?.[lang] || k).join(lang === 'ar' ? '، ' : ', ');
 
-export const CONTEXT_PROMPT_VERSION = 'contextual-review-1.1';
+export const CONTEXT_PROMPT_VERSION = 'contextual-review-1.2';
 export const SCHEMA_VERSION = 'ctx-findings-1';
 export const MAX_PACKET_CHARS = 30000;
 export const MAX_QUOTE = 400;
@@ -84,6 +84,53 @@ export function hasUnhedgedCausal(text) {
   return false;
 }
 
+
+// ===== الحسبات المتحقَّق منها =====
+// النموذج قد يحسب قيمة (فرق، مجموع، تحويل وحدة). نقبلها فقط إذا: كل رقم في الحسبة موجود في الأدلة
+// أو ثابت تحويل معروف أو ناتج خطوة سابقة، والحساب نفسه صحيح ضمن دقة التقريب المكتوبة.
+export const CALC_CONSTANTS = new Set(['2', '7', '10', '12', '24', '30', '52', '60', '100', '365', '1000']);
+
+/** يقيّم تعبيرًا حسابيًا بسيطًا (+ − × ÷ وأقواس) دون eval. يرجع null إذا كان غير صالح. */
+export function evalExpression(expr) {
+  const src = normalizeDigits(String(expr || '')).replace(/[−–—]/g, '-').replace(/[×x]/g, '*').replace(/÷/g, '/').replace(/(\d),(?=\d{3}\b)/g, '$1');
+  if (!/^[\d.\s+\-*/()]+$/.test(src) || src.length > 120) return null;
+  const toks = src.match(/\d+(?:\.\d+)?|[-+*/()]/g) || [];
+  let i = 0;
+  const peek = () => toks[i];
+  const num = () => {
+    const t = toks[i++];
+    if (t === '(') { const v = add(); if (toks[i++] !== ')') throw 0; return v; }
+    if (t === '-') return -num();
+    if (t == null || !/^\d/.test(t)) throw 0;
+    return Number(t);
+  };
+  const mul = () => { let v = num(); while (peek() === '*' || peek() === '/') { const op = toks[i++]; const r = num(); v = op === '*' ? v * r : v / r; } return v; };
+  const add = () => { let v = mul(); while (peek() === '+' || peek() === '-') { const op = toks[i++]; const r = mul(); v = op === '+' ? v + r : v - r; } return v; };
+  try { const v = add(); return i === toks.length && Number.isFinite(v) ? v : null; } catch { return null; }
+}
+
+/**
+ * يتحقق من خطوات الحساب. @returns {{ ok, steps, results:Set, reasons:string[] }}
+ */
+export function verifyCalculations(calcs, evidenceText) {
+  const reasons = []; const steps = []; const results = new Set();
+  const have = new Set(numsOf(evidenceText));
+  for (const c of (Array.isArray(calcs) ? calcs : []).slice(0, 6)) {
+    const expr = str(c?.expression, 120); const res = normalizeDigits(str(String(c?.result ?? ''), 30)).replace(/,(?=\d{3}\b)/g, '');
+    const value = evalExpression(expr);
+    if (value == null || !/^-?\d+(?:\.\d+)?$/.test(res)) { reasons.push('calc_invalid'); continue; }
+    const used = numsOf(expr);
+    const unknown = used.filter((n) => !have.has(n) && !results.has(n) && !CALC_CONSTANTS.has(n));
+    if (unknown.length) { reasons.push(`calc_unknown_number:${unknown.join(',')}`); continue; }
+    const dec = (res.split('.')[1] || '').length;
+    const tol = 0.5 * 10 ** -dec + 1e-9;
+    if (Math.abs(value - Number(res)) > tol) { reasons.push(`calc_mismatch:${expr}=${res}`); continue; }
+    steps.push({ expression: expr, result: res });
+    results.add(res.replace(/^-/, ''));
+  }
+  return { ok: reasons.length === 0, steps, results, reasons };
+}
+
 const str = (x, max = 1200) => (typeof x === 'string' ? x.trim().slice(0, max) : '');
 
 /**
@@ -128,7 +175,9 @@ export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [] 
     if (cat && distinct.size < CTX_CATEGORIES[cat].minEvidence) reasons.push('not_enough_evidence');
     // لا أرقام مختلقة: كل رقم في الواقعة يجب أن يظهر في نصوص الأدلة
     const evText = ev.map((e) => map.units[e.unitId].text).join(' \n ');
-    const extra = unsupportedNumbers(`${fact} ${title}`, evText);
+    const calc = verifyCalculations(it?.calculations, evText);
+    if (!calc.ok) reasons.push(...calc.reasons);
+    const extra = unsupportedNumbers(`${fact} ${title}`, `${evText} ${[...calc.results].join(' ')} ${calc.steps.map((c) => c.expression).join(' ')}`);
     if (extra.length) reasons.push(`number_not_in_evidence:${extra.join(',')}`);
     // تكرار مع ملاحظة برمجية على نفس المواضع
     const units = [...distinct].sort();
@@ -153,6 +202,7 @@ export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [] 
           : null,
       title: t(title), fact: t(fact), assessment: t(assessment), action: t(action), authorData: t(authorData),
       evidence: ev,
+      calculations: calc.steps.length ? calc.steps : null,
     }));
   }
   return { findings, rejected };

@@ -43,7 +43,7 @@ const T = {
     // النتائج
     results: 'نتيجة الفحص', reportAr: 'تقرير بالعربية', reportEn: 'Report in English', downloadReport: 'تنزيل التقرير (Word)', downloadFailed: 'تعذر تنزيل الملف في هذه المعاينة.',
     incomplete: 'فحوص لم تكتمل: ', incompleteNote: 'الفحص المتعذر لا يعني أن المخطوطة مطابقة.', priorityChip: 'أولوية {p}',
-    allPaths: 'كل المسارات', allStatuses: 'كل الحالات', allPriorities: 'كل الأولويات', allFollow: 'كل حالات المتابعة', allMethods: 'كل طرق التحقق', ctxGroup: 'ملاحظات التحليل السياقي ({n})', progGroup: 'ملاحظات الفحوص البرمجية ({n})', clearFilters: 'إلغاء المرشحات',
+    allPaths: 'كل المسارات', allStatuses: 'كل الحالات', allPriorities: 'كل الأولويات', allFollow: 'كل حالات المتابعة', allMethods: 'كل طرق التحقق', calcs: 'الحسبة (أعاد البرنامج حسابها وتحقق منها)', ctxGroup: 'ملاحظات التحليل السياقي ({n})', progGroup: 'ملاحظات الفحوص البرمجية ({n})', clearFilters: 'إلغاء المرشحات',
     noMatch: 'لا توجد ملاحظات تطابق المرشحات.', noFindings: 'لم تظهر ملاحظات في الفحوص المكتملة.',
     statusReason: 'سبب الحالة', requirement: 'شرط المجلة', assessment: 'التقييم التحريري', action: 'الإجراء المقترح', authorData: 'بيانات مطلوبة من المؤلف', scope: 'نطاق البحث', method: 'طريقة التحقق',
     followUp: 'المتابعة', notePh: 'ملاحظة أو قرار المؤلف (اختياري)', followSaved: 'حُفظت حالة المتابعة.', noteSaved: 'حُفظت الملاحظة.',
@@ -103,7 +103,7 @@ const T = {
     deleteProject: 'Delete project', confirmDelete: 'Press again to confirm permanent deletion', deleteHint: 'Deletes the project, its files and reports from this browser. Exported backups are not affected.', deleted: 'Project and files deleted from this browser.',
     results: 'Results', reportAr: 'تقرير بالعربية', reportEn: 'Report in English', downloadReport: 'Download report (Word)', downloadFailed: 'Could not download the file in this preview.',
     incomplete: 'Incomplete checks: ', incompleteNote: 'A check that could not run does not mean the manuscript complies.', priorityChip: '{p} priority',
-    allPaths: 'All paths', allStatuses: 'All statuses', allPriorities: 'All priorities', allFollow: 'All follow-up states', allMethods: 'All verification methods', ctxGroup: 'Contextual analysis findings ({n})', progGroup: 'Programmatic check findings ({n})', clearFilters: 'Clear filters',
+    allPaths: 'All paths', allStatuses: 'All statuses', allPriorities: 'All priorities', allFollow: 'All follow-up states', allMethods: 'All verification methods', calcs: 'Calculation (re-computed and verified by the app)', ctxGroup: 'Contextual analysis findings ({n})', progGroup: 'Programmatic check findings ({n})', clearFilters: 'Clear filters',
     noMatch: 'No findings match the filters.', noFindings: 'No findings in the completed checks.',
     statusReason: 'Status reason', requirement: 'Journal requirement', assessment: 'Editorial assessment', action: 'Suggested action', authorData: 'Data needed from author', scope: 'Search scope', method: 'Verification method',
     followUp: 'Follow-up', notePh: 'Author note or decision (optional)', followSaved: 'Follow-up saved.', noteSaved: 'Note saved.',

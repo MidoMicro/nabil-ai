@@ -22,7 +22,7 @@ const S = {
     confirmTrunc: 'المخطوطة أطول من الحد؛ {n} موضعًا لن تُرسل ({s}). سيظهر هذا القيد في النتائج والتقرير.',
     confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادمك الوسيط وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
     send: 'أرسل وحلّل', cancel: 'إلغاء', reasons: 'الأسباب',
-    rs: { unit_not_sent: 'موضع لم يُرسل', quote_not_found: 'المقتطف غير موجود حرفيًا', bad_quote: 'مقتطف غير صالح', not_enough_evidence: 'أدلة غير كافية', number_not_in_evidence: 'رقم غير موجود في الأدلة', bad_status: 'حالة غير مسموحة', bad_category: 'فئة غير معروفة', no_fact: 'بلا واقعة', no_title: 'بلا عنوان', duplicate_of: 'مكررة مع ملاحظة برمجية', duplicate: 'مكررة', not_causal_wording: 'الصياغة متحفظة وليست سببية' },
+    rs: { unit_not_sent: 'موضع لم يُرسل', quote_not_found: 'المقتطف غير موجود حرفيًا', bad_quote: 'مقتطف غير صالح', not_enough_evidence: 'أدلة غير كافية', number_not_in_evidence: 'رقم غير موجود في الأدلة', bad_status: 'حالة غير مسموحة', bad_category: 'فئة غير معروفة', no_fact: 'بلا واقعة', no_title: 'بلا عنوان', duplicate_of: 'مكررة مع ملاحظة برمجية', duplicate: 'مكررة', not_causal_wording: 'الصياغة متحفظة وليست سببية', calc_invalid: 'حسبة غير صالحة', calc_unknown_number: 'رقم في الحسبة غير موجود في الأدلة', calc_mismatch: 'ناتج الحسبة غير صحيح' },
   },
   en: {
     title: 'Contextual AI analysis',
@@ -38,7 +38,7 @@ const S = {
     confirmTrunc: 'The manuscript exceeds the limit; {n} location(s) will not be sent ({s}). This limit will appear in the results and report.',
     confirmPolicy: 'Text is sent to the Claude API (Anthropic) via your proxy; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
     send: 'Send and analyse', cancel: 'Cancel', reasons: 'Reasons',
-    rs: { unit_not_sent: 'location not sent', quote_not_found: 'excerpt not found verbatim', bad_quote: 'invalid excerpt', not_enough_evidence: 'not enough evidence', number_not_in_evidence: 'number not in evidence', bad_status: 'status not allowed', bad_category: 'unknown category', no_fact: 'no fact', no_title: 'no title', duplicate_of: 'duplicates a programmatic finding', duplicate: 'duplicate', not_causal_wording: 'hedged wording, not causal' },
+    rs: { unit_not_sent: 'location not sent', quote_not_found: 'excerpt not found verbatim', bad_quote: 'invalid excerpt', not_enough_evidence: 'not enough evidence', number_not_in_evidence: 'number not in evidence', bad_status: 'status not allowed', bad_category: 'unknown category', no_fact: 'no fact', no_title: 'no title', duplicate_of: 'duplicates a programmatic finding', duplicate: 'duplicate', not_causal_wording: 'hedged wording, not causal', calc_invalid: 'invalid calculation', calc_unknown_number: 'number in calculation not in evidence', calc_mismatch: 'calculation result is wrong' },
   },
 };
 const C = (k, v) => { let s = S[getLang()][k] ?? S.ar[k]; if (v && typeof s === 'string') for (const [a, b] of Object.entries(v)) s = s.replaceAll(`{${a}}`, String(b)); return s; };

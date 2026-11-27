@@ -9,7 +9,7 @@ import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
 import { academicView, settingsView } from './ui/academic-view.js';
 import { contextualCard } from './ui/contextual-view.js';
 
-const APP_VERSION = '0.5.1';
+const APP_VERSION = '0.5.2';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -494,6 +494,7 @@ function findingCard(p, run, f, follow) {
           f.action && kv(t('action'), tx(f.action)),
           f.authorData && kv(t('authorData'), tx(f.authorData)),
           f.scope && kv(t('scope'), tx(f.scope)),
+          f.calculations?.length > 0 && kv(t('calcs'), f.calculations.map((c) => h('div', { dir: 'ltr', class: 'calc' }, `${c.expression.replace(/\*/g, '×')} = ${c.result} ✓`))),
           kv(t('method'), tx(METHOD[f.method])),
           h('div', { class: 'follow' },
             h('label', { class: 'label', for: `fu-${f.id}` }, t('followUp')),

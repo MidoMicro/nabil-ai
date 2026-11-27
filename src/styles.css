@@ -302,3 +302,4 @@ details[open].card summary::before { transform: rotate(90deg); }
 .spinner.sm { width: 18px; height: 18px; border-width: 3px; }
 .group-title { font-size: 1rem; margin: 1rem 0 .5rem; display: flex; align-items: center; gap: .3rem; color: var(--muted, #555); }
 .group-title.ctx { color: var(--violet); }
+.calc { font-family: ui-monospace, monospace; font-size: .88rem; }

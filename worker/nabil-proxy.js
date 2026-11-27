@@ -13,7 +13,7 @@
 const MAX_SENTENCES = 60;
 const MAX_CHARS = 8000;
 const PROMPT_VERSION = 'academic-style-1.1';
-const CTX_PROMPT_VERSION = 'contextual-review-1.1';
+const CTX_PROMPT_VERSION = 'contextual-review-1.2';
 const CTX_MAX_UNITS = 600;
 const CTX_MAX_CHARS = 32000;
 
@@ -32,7 +32,8 @@ Look only for these categories:
 Integrity rules — never break them:
 1. Use ONLY the text inside <manuscript>. Never invent values, references, methods, approvals or results.
 2. Every finding must cite evidence: the exact location id and a SHORT exact quote copied character-for-character from that location (max 300 characters). consistency and alignment need at least TWO different locations.
-3. Every number you write in "fact" or "title" must appear in your quoted evidence.
+3. Every number you write in "fact" or "title" must appear in your quoted evidence, OR be the result of a step in "calculations".
+   When a problem depends on a value you computed (a difference, sum, percentage or unit conversion), list each step in "calculations" as {"expression":"7.4 - 6.8","result":"0.6"}, then {"expression":"0.6 * 60","result":"36"}. Use only + - * / and parentheses, no thousands separators. Every number in an expression must come from your quoted evidence, from an earlier step's result, or be a standard conversion constant (2, 7, 10, 12, 24, 30, 52, 60, 100, 365, 1000). Round results only as far as the written decimals. The app re-computes every step; a wrong step hides the finding.
 4. Separate: "fact" = what is observed (quote the values); "assessment" = why it matters; "action" = what the author could do; "authorData" = the precise question to the author when data or a decision is needed.
 5. Never decide which of two conflicting values is correct. Use status "needs_author_data" for that.
 6. status must be one of: "needs_author_data", "needs_verification", "recommendation". Never declare compliance or readiness. No confidence scores.
@@ -43,7 +44,7 @@ Integrity rules — never break them:
 11. Write title, fact, assessment, action and authorData in the requested report language; keep quotes in the manuscript's original language.
 
 Output ONLY a JSON object, no prose, no code fences:
-{"findings":[{"category":"...","priority":"high|medium|low","status":"...","title":"...","fact":"...","assessment":"...","action":"...","authorData":"... or empty","evidence":[{"id":"P12","quote":"..."}]}]}`;
+{"findings":[{"category":"...","priority":"high|medium|low","status":"...","title":"...","fact":"...","assessment":"...","action":"...","authorData":"... or empty","evidence":[{"id":"P12","quote":"..."}],"calculations":[]}]}`;
 
 const SYSTEM = `You are an academic copy-editor for scientific manuscripts (medicine and health sciences).
 Task: improve clarity, flow and natural academic style of the given sentences, in the SAME language as each sentence (Arabic stays Arabic, English stays English).

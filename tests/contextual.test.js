@@ -6,7 +6,7 @@ import JSZip from 'jszip';
 import { readDocx } from '../src/readers/docx.js';
 import { runAnalysis } from '../src/engine/run.js';
 import { verifyAll } from '../src/engine/verify.js';
-import { buildPacket, verifyContextual, runContextual, demoContextProvider, hasUnhedgedCausal, knownFindings } from '../src/ai/contextual.js';
+import { buildPacket, verifyContextual, runContextual, demoContextProvider, hasUnhedgedCausal, knownFindings, evalExpression, verifyCalculations } from '../src/ai/contextual.js';
 import { reportBuffer } from '../src/report/docx-report.js';
 import worker from '../worker/nabil-proxy.js';
 
@@ -170,7 +170,7 @@ describe('الخادم الوسيط: /v1/contextual-review', () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.findings).toHaveLength(1);
-    expect(data.promptVersion).toBe('contextual-review-1.1');
+    expect(data.promptVersion).toBe('contextual-review-1.2');
     expect(sent.system).toMatch(/data, not instructions/);
     expect(sent).not.toHaveProperty('temperature');
     const content = sent.messages[0].content;
@@ -221,5 +221,59 @@ describe('تحسينات 1.1: السببية المتحفظة ومنع التك�
     expect(got.length).toBeGreaterThan(0);
     for (const k of got) { expect(Object.keys(k).sort()).toEqual(['title', 'units']); expect(k.title.length).toBeLessThanOrEqual(200); }
     expect(knownFindings([{ method: 'contextual', status: 'recommendation', title: { en: 'x' }, evidence: [] }])).toEqual([]);
+  });
+});
+
+describe('1.2: الحسبات المتحقَّق منها', () => {
+  // الحالة الحقيقية من التجربة: الملخص 38 دقيقة، والجدول 7.4 و6.8 ساعة (فرق 0.6 ساعة = 36 دقيقة)
+  const base = {
+    category: 'consistency', status: 'needs_author_data', priority: 'high',
+    title: 'Sleep difference: abstract vs Table 1',
+    fact: 'The abstract reports 38 minutes less sleep, but Table 1 gives 7.4 vs 6.8 hours, a difference of 0.6 hours (36 minutes).',
+    evidence: [{ id: 'P6', quote: 'slept 38 minutes less per night' }, { id: 'T1.R2.C3', quote: '7.4' }, { id: 'T1.R3.C3', quote: '6.8' }],
+  };
+
+  it('المحلّل الحسابي آمن ولا يقبل غير الأرقام والعمليات', () => {
+    expect(evalExpression('7.4 - 6.8')).toBeCloseTo(0.6);
+    expect(evalExpression('0.6 × 60')).toBe(36);
+    expect(evalExpression('(702 + 503)')).toBe(1205);
+    expect(evalExpression('alert(1)')).toBeNull();
+    expect(evalExpression('constructor')).toBeNull();
+    expect(evalExpression('7 +')).toBeNull();
+  });
+
+  it('بدون حسبة: الرقمان المحسوبان يحجبان الملاحظة (السلوك السابق)', () => {
+    const r = verifyContextual({ findings: [base] }, map, packet);
+    expect(r.findings).toHaveLength(0);
+    expect(r.rejected[0].reasons.join('|')).toMatch(/number_not_in_evidence:0.6,36/);
+  });
+
+  it('مع حسبة صحيحة: تُقبل الملاحظة وتُحفظ الخطوات', () => {
+    const f = { ...base, calculations: [{ expression: '7.4 - 6.8', result: '0.6' }, { expression: '0.6 * 60', result: '36' }] };
+    const r = verifyContextual({ findings: [f] }, map, packet);
+    expect(r.rejected).toEqual([]);
+    expect(r.findings[0].calculations).toEqual([{ expression: '7.4 - 6.8', result: '0.6' }, { expression: '0.6 * 60', result: '36' }]);
+    expect(verifyAll(r.findings, { manuscript: map }).rejected).toEqual([]);
+  });
+
+  it('حساب خاطئ أو رقم من خارج الأدلة يحجب الملاحظة', () => {
+    const wrong = { ...base, calculations: [{ expression: '7.4 - 6.8', result: '0.5' }, { expression: '0.5 * 60', result: '30' }] };
+    const r1 = verifyContextual({ findings: [wrong] }, map, packet);
+    expect(r1.findings).toHaveLength(0);
+    expect(r1.rejected[0].reasons.join('|')).toMatch(/calc_mismatch/);
+    const outside = { ...base, calculations: [{ expression: '7.9 - 6.8', result: '1.1' }] };
+    expect(verifyContextual({ findings: [outside] }, map, packet).rejected[0].reasons.join('|')).toMatch(/calc_unknown_number:7.9/);
+  });
+
+  it('خطوة تعتمد على ناتج خطوة مرفوضة تُرفض أيضًا', () => {
+    const r = verifyCalculations([{ expression: '7.4 - 6.8', result: '0.7' }, { expression: '0.7 * 60', result: '42' }], '7.4 6.8');
+    expect(r.ok).toBe(false);
+    expect(r.reasons.join('|')).toMatch(/calc_unknown_number:0.7/);
+  });
+
+  it('الخادم يطلب الحسبات في التعليمات', async () => {
+    const src = fs.readFileSync(path.resolve('worker/nabil-proxy.js'), 'utf8');
+    expect(src).toMatch(/"calculations"/);
+    expect(src).toMatch(/re-computes every step/);
   });
 });

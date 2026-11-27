@@ -1,7 +1,7 @@
 // نموذج الملاحظة والتسميات الموحدة (عربي/إنجليزي).
 import { excerptAround } from '../core/text.js';
 
-export const ENGINE_VERSION = 'engine-0.5.0';
+export const ENGINE_VERSION = 'engine-0.5.2';
 export const RULES_VERSION = 'rules-phase3-2026.11';
 
 export const STATUS = {
@@ -58,6 +58,7 @@ export function makeFinding(f) {
     scope: f.scope || null,
     method: f.method || 'programmatic',
     fix: f.fix || null, // بيانات تساعد خطة التعديل (المرحلة 3)
+    calculations: f.calculations || null, // حسبات متحقَّق منها (التحليل السياقي)
     followUp: f.followUp || (f.status === 'compliant' || f.status === 'not_applicable' ? 'done' : 'open'),
   };
 }
