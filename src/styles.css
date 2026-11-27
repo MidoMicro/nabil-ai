@@ -276,3 +276,21 @@ details[open].card summary::before { transform: rotate(90deg); }
 .kv.ok .label { color: var(--ok); }
 .kv.warn .label { color: var(--warn); }
 @media (max-width: 900px) { .plan-grid { grid-template-columns: 1fr; } }
+
+/* ===== الصياغة الأكاديمية ===== */
+.ac-head h1, .form h1 { display: flex; align-items: center; gap: .45rem; }
+.ac-text { min-height: 180px; font-size: 16px; line-height: 1.7; }
+.ac-controls { margin-top: .7rem; }
+.ac-controls .label { margin: 0; }
+.ac-target { width: 160px !important; }
+.ac-rows { display: grid; gap: .6rem; margin: .8rem 0; }
+.ac-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: .8rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; align-items: start; }
+.ac-row.on { border-color: var(--ok); background: #f6fbf8; }
+.ac-row.blocked { border-color: #f1c4cb; background: #fffafa; }
+.ac-row.same { opacity: .7; }
+.ac-new { color: #8a1020; }
+.ac-row.on .ac-new { color: var(--ok); }
+.ac-col .chip { margin-top: .35rem; white-space: normal; }
+.ac-accept { display: inline-flex; align-items: center; gap: .3rem; font-weight: 600; white-space: nowrap; }
+.consent { max-width: 620px; }
+@media (max-width: 800px) { .ac-row { grid-template-columns: 1fr; } }

@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import * as svc from './service.js';
 import { STATUS, PRIORITY, PATHS } from '../engine/model.js';
 import { inputValid, numbersChanged, certaintyChanged } from '../editor/plan.js';
+import { suggestForSentence, academicText, errorText } from './academic-view.js';
 
 const S = {
   ar: {
@@ -121,7 +122,15 @@ function planItem(it, i, d, save) {
     controls.push(h('div', { class: 'label' }, P('declHint')), h('textarea', { dir: 'auto', value: input.text || '', onchange: (e) => save(it.key, { input: { text: e.target.value } }) }));
   } else if (k === 'text') {
     const val = input.text ?? f.text;
-    controls.push(h('div', { class: 'label' }, P('textHint')), h('textarea', { dir: 'auto', value: val, onchange: (e) => save(it.key, { input: { text: e.target.value } }) }));
+    controls.push(h('div', { class: 'label' }, P('textHint')), h('textarea', { dir: 'auto', value: val, onchange: (e) => save(it.key, { input: { text: e.target.value } }) }),
+      h('button', { class: 'btn btn-sm btn-accent', onclick: async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try {
+          const r = await suggestForSentence(f.text);
+          if (r) { if (r.blocked) toast(academicText('suggestBlocked'), 'err'); else await save(it.key, { input: { text: r.text } }); }
+        } catch (err) { toast(errorText(err), 'err'); }
+        b.disabled = false;
+      } }, icon('sparkle', 14), academicText('suggest')));
     if (input.text && numbersChanged(f.text, input.text)) controls.push(h('div', { class: 'alert alert-warn small' }, P('numWarn')));
     if (input.text && certaintyChanged(f.text, input.text)) controls.push(h('div', { class: 'alert alert-warn small' }, P('certWarn')));
   } else controls.push(h('div', { class: 'muted small' }, P('manualHint')));

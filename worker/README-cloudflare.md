@@ -1,0 +1,37 @@
+# تشغيل الخادم الوسيط على Cloudflare (خطوة بخطوة)
+
+الخادم الوسيط هو «الخزنة» التي يُحفظ فيها مفتاح Claude API. الموقع نفسه لا يرى المفتاح أبدًا.
+
+## 1) إنشاء الـ Worker
+1. ادخل على https://dash.cloudflare.com
+2. من القائمة: **Compute (Workers)** ← **Workers & Pages** ← **Create** ← **Create Worker** (أو **Start with Hello World**).
+3. سمّه: `nabil-proxy` ثم **Deploy**.
+4. اضغط **Edit code**، امسح كل الكود الموجود، والصق محتوى الملف `worker/nabil-proxy.js` كاملًا، ثم **Deploy**.
+5. انسخ عنوان الـ Worker (يشبه `https://nabil-proxy.<اسمك>.workers.dev`).
+
+## 2) الإعدادات والأسرار
+من صفحة الـ Worker: **Settings** ← **Variables and Secrets** ← **Add**:
+
+| الاسم | النوع | القيمة |
+|---|---|---|
+| `ALLOWED_ORIGINS` | Text | `https://midomicro.github.io` |
+| `ACCESS_CODE` | **Secret** | رمز دخول تختاره أنت (12 حرفًا على الأقل، أرقام وحروف). احفظه عندك. |
+| `ANTHROPIC_API_KEY` | **Secret** | مفتاح Claude API — يُنشأ من console.anthropic.com ويُلصق هنا مباشرة |
+| `MODEL` | Text (اختياري) | `claude-sonnet-5-5` |
+
+ثم **Deploy**.
+
+> ⚠️ المفتاح يُنسخ من Claude Console ويُلصق هنا فقط. لا يُرسل في أي محادثة أو بريد، ولا يُكتب في الموقع.
+
+## 3) الربط من Nabil AI
+1. افتح الموقع ← **الإعدادات** (أيقونة الترس).
+2. **عنوان الخادم الوسيط**: عنوان الـ Worker من الخطوة 1.
+3. **رمز الدخول**: نفس `ACCESS_CODE`.
+4. **حفظ** ثم **اختبار الاتصال** → يجب أن تظهر «الخادم يعمل ومضبوط».
+
+## الأمان
+- الخادم يقبل الطلبات من `ALLOWED_ORIGINS` فقط، ومع رمز الدخول الصحيح فقط.
+- حد أقصى لحجم النص في كل طلب (نحو 8000 حرف).
+- لا يُسجَّل نص المخطوطة.
+- الحد الشهري للصرف مضبوط في Claude Console (10 دولار) كحماية إضافية.
+- لإيقاف كل شيء فورًا: احذف `ANTHROPIC_API_KEY` من Cloudflare، أو عطّل المفتاح من Claude Console.

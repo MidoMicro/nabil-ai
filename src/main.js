@@ -6,8 +6,9 @@ import { icon } from './ui/icons.js';
 import { STATUS, PRIORITY, FOLLOW, PATHS, METHOD, ARTICLE_TYPES, ENGINE_VERSION } from './engine/model.js';
 import { describeLimit } from './engine/guidelines.js';
 import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
+import { academicView, settingsView } from './ui/academic-view.js';
 
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -44,7 +45,9 @@ function shell(...content) {
         nav('plus', t('navNew'), () => go('#new'), ui.view === 'new'),
         nav('flask', t('navDemo'), () => createDemo(), false),
         nav('map', t('navGuide'), () => openGuide(), false),
+        nav('sparkle', t('navAcademic'), () => go('#academic'), ui.view === 'academic'),
         nav('archive', t('navBackup'), () => go('#backup'), ui.view === 'backup'),
+        nav('gear', t('navSettings'), () => go('#settings'), ui.view === 'settings'),
         h('div', { class: 'rail-spacer' }),
         h('button', { class: 'rail-btn rail-lang', onclick: switchLang, title: t('langSwitchTitle'), lang: getLang() === 'ar' ? 'en' : 'ar' }, h('span', { class: 'lang-chip' }, t('langSwitchShort')), h('span', {}, t('langSwitch'))),
       ),
@@ -556,6 +559,8 @@ async function render() {
   try {
     if (name === 'new') viewNew();
     else if (name === 'backup') viewBackup();
+    else if (name === 'academic') { ui.view = 'academic'; shell(academicView(route, () => go('#settings'))); }
+    else if (name === 'settings') { ui.view = 'settings'; shell(settingsView(route)); }
     else if (name.startsWith('p-')) {
       const id = name.slice(2);
       if (ui.lastProject !== id) { ui.lastProject = id; ui.runId = null; ui.open = null; ui.mode = 'results'; ui.prepId = null; ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all' }; }
