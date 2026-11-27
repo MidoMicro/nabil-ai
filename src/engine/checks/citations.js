@@ -20,7 +20,9 @@ function expand(spec) {
 }
 
 export function parseReferenceList(ms) {
-  const refs = ms.blocks.filter((b) => b.type === 'para' && b.section === 'references' && b.text && !b.isHeading);
+  // فقرات لا تُعدّ مراجع رغم وقوعها في قسم المراجع: إخلاء مسؤولية الناشر وملاحظاته (قوالب MDPI وغيرها)
+  const NOT_A_REFERENCE = /^\s*(?:disclaimer|publisher(?:'|’)?s?\s+note|publisher(?:'|’)?s?\s+disclaimer|note\s+from\s+the\s+publisher|إخلاء\s+مسؤولية|ملاحظة\s+الناشر)\b/i;
+  const refs = ms.blocks.filter((b) => b.type === 'para' && b.section === 'references' && b.text && !b.isHeading && !NOT_A_REFERENCE.test(b.text));
   const list = [];
   let auto = 0;
   for (const p of refs) {

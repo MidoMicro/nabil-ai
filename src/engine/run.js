@@ -10,6 +10,7 @@ import { checkCitations } from './checks/citations.js';
 import { checkWordLimits } from './checks/wordcount.js';
 import { checkSections, checkDeclarations, checkCausalLanguage } from './checks/structure.js';
 import { checkAiDirectedText } from './checks/ai-directed.js';
+import { checkHyphens } from './checks/hyphens.js';
 import { verifyAll } from './verify.js';
 import { ENGINE_VERSION, RULES_VERSION, ARTICLE_TYPES, resetIds } from './model.js';
 
@@ -46,6 +47,7 @@ const CHECK_NAMES = {
   declarations: { ar: 'الإقرارات', en: 'Declarations' },
   causal: { ar: 'اللغة السببية في الاستنتاج', en: 'Causal wording in conclusions' },
   ai_directed: { ar: 'نصوص موجّهة للذكاء الاصطناعي ونصوص مخفية', en: 'AI-directed and hidden text' },
+  hyphens: { ar: 'كلمات مقطوعة بشرطة', en: 'Words split by a hyphen' },
   keywords: { ar: 'حد الكلمات المفتاحية', en: 'Keyword limit' },
   keywords_count: { ar: 'عدّ الكلمات المفتاحية', en: 'Keyword count' },
   word_limits: { ar: 'حدود عدد الكلمات (الملخص والنص)', en: 'Word limits (abstract and main text)' },
@@ -172,6 +174,9 @@ export async function runAnalysis({ manuscript, guidelines, template = null, opt
 
     const cau = run('causal', () => checkCausalLanguage(ms));
     if (cau) { findings.push(...cau.findings); check('causal', 'done', { scope: { ar: 'خاتمة المقال وجزء الاستنتاج في الملخص؛ بحث عن أفعال سببية صريحة فقط', en: 'Conclusion section and abstract conclusion; explicit causal verbs only' } }); }
+
+    const hyp = run('hyphens', () => checkHyphens(ms));
+    if (hyp) { findings.push(...hyp.findings); result.info.hyphens = hyp.info; check('hyphens', 'done', { scope: { ar: 'كل فقرات المخطوطة عدا قائمة المراجع؛ تُرصد الكلمة فقط إذا كان شكلها الموصول موجودًا في المستند', en: 'All manuscript paragraphs except references; a word is flagged only if its joined form occurs in the document' } }); }
 
     const aid = run('ai_directed', () => checkAiDirectedText(ms));
     if (aid) { findings.push(...aid.findings); result.info.aiDirected = aid.info; check('ai_directed', 'done', { scope: { ar: 'كل الفقرات ومربعات النص؛ عبارات شائعة وتنسيق الإخفاء/الأبيض/الخط الصغير', en: 'All paragraphs and text boxes; common phrases and hidden/white/tiny formatting' } }); }

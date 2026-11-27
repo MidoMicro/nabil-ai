@@ -20,14 +20,38 @@ const GROUP_RE = /^\s*(?:(?:the\s+)?(?:handling\s+|associate\s+|academic\s+)?edi
 const ITEM_RE = /^\s*(?:(?:comment|point|query|remark|الملاحظة|التعليق|ملاحظة)\s*#?\s*(\d{1,2})\s*[:：.)\-–]?|(\d{1,2})\s*[.):\-–]\s+)/i;
 const RESP_RE = /^\s*(?:response|reply|answer|author(?:s|'s)?\s+response|الرد|رد المؤلف|رد المؤلفين)\s*[:：.\-–]\s*/i;
 
+// ترويسة مجموعة في بداية فقرة، يليها نص التعليق في نفس الفقرة (قارئ Word قد يدمج العنوان القصير مع ما بعده).
+const GROUP_LEAD_RE = /^\s*(?:(?:the\s+)?(?:handling\s+|associate\s+|academic\s+)?editor(?:'s)?(?:\s+comments?)?|editorial\s+comments?|(?:reviewer|referee)\s*#?\s*(\d+)(?:'s)?(?:\s+comments?)?|المحرر|تعليقات المحرر|(?:المحكّم|المحكم|المراجع)\s*(?:رقم\s*)?(\d+))\s*[:：]\s+(?=\S)/i;
+
+function pushLine(out, unitId, text, offset) {
+  const t = text.trim();
+  if (!t) return;
+  const lead = t.match(GROUP_LEAD_RE);
+  if (lead) {
+    const head = lead[0].trim();
+    out.push({ unitId, text: head, offset });
+    out.push({ unitId, text: t.slice(lead[0].length), offset: offset + lead[0].length });
+    return;
+  }
+  out.push({ unitId, text: t, offset });
+}
+
 function linesOf(map) {
   const out = [];
   for (const u of Object.values(map.units)) {
     if (u.kind === 'cell') continue;
     if (u.kind === 'page') {
       let off = 0;
-      for (const line of u.text.split(/\n+/)) { const t = line.trim(); if (t) out.push({ unitId: u.id, text: t, offset: u.text.indexOf(t, off) }); off += line.length; }
-    } else out.push({ unitId: u.id, text: u.text, offset: 0 });
+      for (const line of u.text.split(/\n+/)) { const t = line.trim(); if (t) pushLine(out, u.id, t, u.text.indexOf(t, off)); off += line.length; }
+    } else if (u.text.includes('\n')) {
+      // فقرة فيها فواصل أسطر (w:br): كل سطر بند مستقل، وإلا ضاعت ترويسة مثل «Reviewer 1 comments:»
+      let off = 0;
+      for (const line of u.text.split('\n')) {
+        const t = line.trim();
+        if (t) pushLine(out, u.id, t, u.text.indexOf(t, off));
+        off += line.length + 1;
+      }
+    } else pushLine(out, u.id, u.text, 0);
   }
   return out;
 }
@@ -74,17 +98,17 @@ export function parseComments(map) {
 export function parseResponses(map) {
   const out = [];
   let group = { type: 'general', n: 0, id: 'G' };
-  let num = 0; let cur = null; let inResp = false;
+  let num = 0; let cur = null; let inResp = false; let prompt = '';
   for (const l of linesOf(map)) {
     const g = l.text.length <= 60 ? l.text.match(GROUP_RE) : null;
     if (g) { group = groupOf(g); num = 0; cur = null; inResp = false; continue; }
     const it = l.text.match(ITEM_RE);
-    if (it && !RESP_RE.test(l.text)) { num = Number(it[1] || it[2]); cur = null; inResp = false; continue; }
+    if (it && !RESP_RE.test(l.text)) { num = Number(it[1] || it[2]); prompt = l.text.slice(it[0].length).trim(); cur = null; inResp = false; continue; }
     const r = l.text.match(RESP_RE);
     if (r) {
       if (!num) num = (out.filter((x) => x.group.id === group.id).at(-1)?.num || 0) + 1;
-      cur = { id: `${group.id}.${num}`, group, num, text: l.text.slice(r[0].length).trim(), units: [{ unitId: l.unitId, start: l.offset + r[0].length, text: l.text }] };
-      out.push(cur); inResp = true; continue;
+      cur = { id: `${group.id}.${num}`, group, num, prompt, text: l.text.slice(r[0].length).trim(), units: [{ unitId: l.unitId, start: l.offset + r[0].length, text: l.text }] };
+      out.push(cur); inResp = true; prompt = ''; continue;
     }
     if (inResp && cur) { cur.text += ` ${l.text}`; cur.units.push({ unitId: l.unitId, start: l.offset, text: l.text }); }
   }
@@ -111,6 +135,7 @@ function targetsOf(text) {
   return { figures: [...figs], tables: [...tabs], sections: [...secs] };
 }
 
+const stripNum = (t) => String(t).replace(/^\s*(?:figure|fig\.?|table|الشكل|شكل|الجدول|جدول)\s*\d+\s*[.:–-]?\s*/i, '');
 const quotesIn = (s) => [...(s || '').matchAll(/"([^"]{15,})"|“([^”]{15,})”|«([^»]{15,})»/g)].map((m) => (m[1] || m[2] || m[3]).trim());
 
 // ===== 3) مقارنة النسختين =====
@@ -208,11 +233,50 @@ const T = (ar, en) => ({ ar, en });
 /**
  * @returns {{ rows, findings }} rows = جدول المتابعة؛ findings = ملاحظات موحدة للواجهة والتقرير
  */
+
+/**
+ * يربط كل تعليق بردّه.
+ * الربط بالرقم آمن فقط إذا كانت تعليقات المجموعة مرقّمة في ملف المحكّم نفسه.
+ * إذا كان الترقيم مُصطنعًا (رقّمه القارئ تلقائيًا لأن المصدر غير مرقّم) فالربط بالرقم
+ * قد يُسند ردًّا إلى طلب آخر ويُنتج حالة «تم التحقق» بلا دليل، فيُستبدل بتشابه النص.
+ */
+export function alignResponses(comments, responses) {
+  const map = new Map(); // commentId -> { response, by, score }
+  const byGroup = {};
+  for (const c of comments) (byGroup[c.group.id] = byGroup[c.group.id] || { comments: [], responses: [] }).comments.push(c);
+  for (const r of responses) (byGroup[r.group.id] = byGroup[r.group.id] || { comments: [], responses: [] }).responses.push(r);
+
+  for (const [, g] of Object.entries(byGroup)) {
+    if (!g.comments.length || !g.responses.length) continue;
+    const synthetic = g.comments.some((c) => c.unnumbered);
+    if (!synthetic) {
+      const byNum = new Map(g.responses.map((r) => [r.num, r]));
+      for (const c of g.comments) { const r = byNum.get(c.num); if (r) map.set(c.id, { response: r, by: 'number', score: 1 }); }
+      continue;
+    }
+    // ترقيم مُصطنع: طابق بتشابه النص بين التعليق ونص الطلب المعاد في خطاب الرد
+    const pairs = [];
+    for (const c of g.comments) for (const r of g.responses) {
+      const target = (r.prompt && r.prompt.length > 20 ? r.prompt : r.text) || '';
+      pairs.push({ c, r, s: jacc(contentTokens(c.text), contentTokens(target)) });
+    }
+    pairs.sort((a, b) => b.s - a.s);
+    const usedC = new Set(); const usedR = new Set();
+    for (const p of pairs) {
+      if (p.s < 0.15) break;
+      if (usedC.has(p.c.id) || usedR.has(p.r.id)) continue;
+      usedC.add(p.c.id); usedR.add(p.r.id);
+      map.set(p.c.id, { response: p.r, by: 'text', score: p.s });
+    }
+  }
+  return map;
+}
+
 export function verifyRequests({ comments, responses, cmp, maps }) {
   resetIds();
   const { original: A, revised: B } = maps;
   const rows = []; const findings = [];
-  const respById = new Map(responses.map((r) => [r.id, r]));
+  const aligned = alignResponses(comments, responses);
   const cat = T('الرد على المحكّمين', 'Reviewer response');
   const evC = (c) => evidence(maps.comments, 'comments', c.units[0].unitId, c.units[0].start, c.units[0].start + Math.min(c.units[0].text.length, 160), 0);
   const evR = (r) => (r && maps.response ? evidence(maps.response, 'response', r.units[0].unitId, r.units[0].start, r.units[0].start + Math.min(r.text.length, 160), 0) : null);
@@ -220,8 +284,10 @@ export function verifyRequests({ comments, responses, cmp, maps }) {
   const evA = (u) => evidence(A, 'original', u.id, 0, Math.min(u.text.length, 180), 0);
 
   for (const c of comments) {
-    const r = respById.get(c.id) || null;
+    const link = aligned.get(c.id) || null;
+    const r = link?.response || null;
     const rText = r?.text || '';
+    const weakLink = link && link.by === 'text' && link.score < 0.4;
     const tgt = targetsOf(c.text);
     const rt = targetsOf(rText);
     const targets = { figures: [...new Set([...tgt.figures, ...rt.figures])], tables: [...new Set([...tgt.tables, ...rt.tables])], sections: [...new Set([...tgt.sections, ...rt.sections])] };
@@ -290,8 +356,11 @@ export function verifyRequests({ comments, responses, cmp, maps }) {
       reason = T('الرد لا يذكر تعديلًا في المخطوطة. يحتاج اعتماد المؤلف.', 'The reply does not state a change to the manuscript. Needs author approval.');
     }
 
+    if (weakLink) notes.push(T('تعليقات هذا المحكّم غير مرقّمة في ملفه، فرُبط التعليق بالرد عبر تشابه النص لا عبر الرقم، والتشابه ضعيف. أكّد أن هذا هو الرد الصحيح قبل الاعتماد على الحالة.', 'This reviewer’s comments are unnumbered in the source file, so the reply was matched by text similarity rather than by number, and the similarity is weak. Confirm this is the right reply before relying on the status.'));
+
     const row = {
       id: c.id, group: c.group, num: c.num, comment: c.text, response: rText || null, status, reason, notes,
+      link: link ? { responseId: link.response.id, by: link.by, score: Number(link.score.toFixed(2)) } : null,
       targets, analysis, claims,
       location: location ? { unitId: location.id, label: location.label } : null,
       evidenceUnits: ev.map((e) => e.unitId),
@@ -323,14 +392,34 @@ export function verifyRequests({ comments, responses, cmp, maps }) {
       const u = A.units[(cap || ref).unitId];
       const name = kind === 'figure' ? T(`الشكل ${n}`, `Figure ${n}`) : T(`الجدول ${n}`, `Table ${n}`);
       const asked = rows.filter((x) => (kind === 'figure' ? x.targets.figures : x.targets.tables).includes(n)).map((x) => x.id);
+      // هل اختفى الرقم لأن العنصر حُذف فعلًا، أم لأن عنصرًا قبله حُذف فأُعيد الترقيم؟
+      const invB = kind === 'figure' ? cmp.figs.b : cmp.tabs.b;
+      const capText = cap ? stripNum(A.units[cap.unitId]?.text || '') : '';
+      let moved = null;
+      if (capText) {
+        for (const [m, cb] of invB.captions) {
+          if (m >= n) continue;
+          const sim = jacc(contentTokens(capText), contentTokens(stripNum(B.units[cb.unitId]?.text || '')));
+          if (sim >= 0.6 && (!moved || sim > moved.sim)) moved = { num: m, sim, unitId: cb.unitId };
+        }
+      }
+      const movedName = moved ? (kind === 'figure' ? T(`الشكل ${moved.num}`, `Figure ${moved.num}`) : T(`الجدول ${moved.num}`, `Table ${moved.num}`)) : null;
       findings.push(makeFinding({
         id: `Q${String(findings.length + 1).padStart(3, '0')}`,
         key: `compare:dropped:${kind}:${n}`, path: 'compare', category: T('مقارنة النسخ', 'Version comparison'), method: 'programmatic',
-        status: 'needs_verification', priority: 'high',
-        title: T(`${name.ar} سقط من النسخة المعدلة`, `${name.en} is missing from the revised version`),
-        fact: T(`${name.ar} موجود في النسخة الأصلية (تسمية أو إحالة) ولا يظهر في النسخة المعدلة.${asked.length ? ` التعليقات المرتبطة: ${asked.join('، ')}.` : ''}`, `${name.en} appears in the original (caption or citation) but not in the revised version.${asked.length ? ` Related comments: ${asked.join(', ')}.` : ''}`),
-        assessment: T('حذف شكل أو جدول تغيير علمي يحتاج قرارًا صريحًا من المؤلف، وغالبًا ذكره في الرد على المحكّمين.', 'Removing a figure or table is a scientific change that needs an explicit author decision and is usually mentioned in the reply.'),
-        action: T('أعده إن كان حذفه غير مقصود، أو اذكر الحذف وسببه في الرد وأعد ترقيم ما بعده.', 'Restore it if removal was unintended, or state the removal and reason in the reply and renumber subsequent items.'),
+        status: 'needs_verification', priority: moved ? 'medium' : 'high',
+        title: moved
+          ? T(`${name.ar} لم يعد موجودًا بهذا الرقم (يرجّح إعادة ترقيم)`, `${name.en} no longer exists under this number (renumbering likely)`)
+          : T(`${name.ar} سقط من النسخة المعدلة`, `${name.en} is missing from the revised version`),
+        fact: moved
+          ? T(`لا توجد تسمية ولا إحالة باسم ${name.ar} في النسخة المعدلة، لكن تسمية ${movedName.ar} في النسخة المعدلة تطابق نص تسمية ${name.ar} في الأصل بنسبة ${Math.round(moved.sim * 100)}%.${asked.length ? ` التعليقات المرتبطة: ${asked.join('، ')}.` : ''}`, `No caption or citation for ${name.en} exists in the revised version, but the caption of ${movedName.en} there matches the original caption of ${name.en} at ${Math.round(moved.sim * 100)}%.${asked.length ? ` Related comments: ${asked.join(', ')}.` : ''}`)
+          : T(`${name.ar} موجود في النسخة الأصلية (تسمية أو إحالة) ولا يظهر في النسخة المعدلة.${asked.length ? ` التعليقات المرتبطة: ${asked.join('، ')}.` : ''}`, `${name.en} appears in the original (caption or citation) but not in the revised version.${asked.length ? ` Related comments: ${asked.join(', ')}.` : ''}`),
+        assessment: moved
+          ? T('الأرجح أن عنصرًا سابقًا حُذف فأُعيد ترقيم ما بعده، لا أن هذا العنصر حُذف. تطابق التسمية قرينة لا إثبات؛ المحتوى داخل الصورة خارج نطاق الفحص.', 'Most likely an earlier item was removed and the rest were renumbered, rather than this item being deleted. Caption similarity is an indication, not proof; content inside the image is out of scope.')
+          : T('حذف شكل أو جدول تغيير علمي يحتاج قرارًا صريحًا من المؤلف، وغالبًا ذكره في الرد على المحكّمين.', 'Removing a figure or table is a scientific change that needs an explicit author decision and is usually mentioned in the reply.'),
+        action: moved
+          ? T(`تأكد أن كل الإحالات في النص تشير إلى الرقم الجديد، وأن الرد على المحكّمين يذكر الرقم الصحيح بعد إعادة الترقيم.`, 'Check that every in-text citation points to the new number, and that the reply to reviewers uses the number after renumbering.')
+          : T('أعده إن كان حذفه غير مقصود، أو اذكر الحذف وسببه في الرد وأعد ترقيم ما بعده.', 'Restore it if removal was unintended, or state the removal and reason in the reply and renumber subsequent items.'),
         evidence: [evA(u)],
         scope: T('بحثت في كل فقرات النسخة المعدلة عن تسمية أو إحالة بنفس الرقم.', 'Searched all paragraphs of the revised version for a caption or citation with the same number.'),
       }));
@@ -347,6 +436,7 @@ export async function runCompare({ A, B, C, R = null, bufA = null, bufB = null }
   const cmp = compareVersions(A, B, { mediaA, mediaB });
   const maps = { original: A, revised: B, comments: C, ...(R ? { response: R } : {}) };
   const { rows, findings } = verifyRequests({ comments, responses, cmp, maps });
-  const unmatched = responses.filter((r) => !comments.some((c) => c.id === r.id)).map((r) => r.id);
+  const linked = new Set(rows.map((x) => x.link?.responseId).filter(Boolean));
+  const unmatched = responses.filter((r) => !linked.has(r.id)).map((r) => r.id);
   return { version: COMPARE_VERSION, comments, responses, rows, findings, summary: cmp.summary, unmatchedResponses: unmatched, maps };
 }

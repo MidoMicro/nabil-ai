@@ -459,7 +459,9 @@ function resultsView(p, run) {
       Object.values(F).some((v) => v !== 'all') && h('button', { class: 'linkbtn', onclick: () => { ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }; route(); } }, t('clearFilters')),
     ),
     list.length ? findingGroups(p, run, list, fu)
-      : h('div', { class: 'empty' }, run.findings.length ? t('noMatch') : t('noFindings')),
+      : h('div', { class: 'empty' }, run.findings.length
+        ? t('noMatch')
+        : h('div', null, h('div', null, t('noFindings')), h('div', { class: 'hint' }, t('noFindingsHint')))),
     requirementsView(run),
     checksView(run),
     coverageView(run),
