@@ -83,7 +83,7 @@ export function referenceCheckCard(p, run, rerender) {
     if (!(await confirmSend(prev))) return;
     busy.on = true; busy.i = 0; busy.n = prev.withDoi; rerender();
     try {
-      const r = await svc.runReferenceCheckFor(p.id, run.id, { onProgress: (i, n) => { busy.i = i; busy.n = n; } });
+      const r = await svc.runReferenceCheckFor(p.id, run.id, { onProgress: (i, n) => { busy.i = i; busy.n = n; rerender(); } });
       toast(r.referenceCheck?.accepted ? C('flagged', { n: r.referenceCheck.accepted, diff: r.referenceCheck.summary.different, part: r.referenceCheck.summary.partial }) : C('clean'), 'ok');
     } catch (e) { toast(String(e.message || e), 'err'); }
     busy.on = false; rerender();

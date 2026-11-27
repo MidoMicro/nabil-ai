@@ -12,12 +12,13 @@ const S = {
     title: 'التحليل السياقي بالذكاء الاصطناعي',
     sub: 'يقرأ الملخص والطرق والنتائج والجداول والخاتمة معًا: اتساق الأرقام والعينة، توافق الهدف والتصميم والاستنتاج، السببية والتعميم، ادعاءات تحتاج مرجعًا، ونقص الوصف المنهجي. كل ملاحظة تمر بتحقق برمجي من موضعها ومقتطفها قبل العرض.',
     demo: 'معاينة تجريبية — بدون ذكاء اصطناعي (قاعدة محلية واحدة: عدد المشاركين بين الملخص والنص)', live: 'سيُستخدم Claude عبر خادمك الوسيط',
-    run: 'تشغيل التحليل السياقي', rerun: 'إعادة التحليل السياقي', running: 'جارٍ التحليل السياقي… قد يستغرق دقيقة.',
+    run: 'تشغيل التحليل السياقي', rerun: 'إعادة التحليل السياقي', running: 'جارٍ التحليل السياقي… قد يستغرق دقيقة.', runningN: 'جارٍ التحليل السياقي… الدفعة {i} من {n}.',
     notRun: 'لم يُشغَّل بعد على هذا التشغيل.', lastRun: 'آخر تحليل: {d} — النموذج: {m} — إصدار التعليمات: {v}',
     accepted: 'ملاحظات موثقة أُضيفت: {n}', rejectedN: 'ملاحظات حُجبت لفشل التحقق: {n}', showRejected: 'لماذا حُجبت؟',
     failed: 'تعذر آخر تحليل: {e}. هذا لا يعني أن المخطوطة سليمة.',
     confirmTitle: 'ما الذي سيُرسل؟', confirmFile: 'الملف: {f} (الإصدار {v})',
-    confirmUnits: '{n} موضعًا (فقرات وخلايا جداول) — نحو {c} حرف', confirmSections: 'الأقسام المرسلة: {s}',
+    confirmUnits: '{n} موضعًا (فقرات وخلايا جداول) — نحو {c} حرف',
+    confirmBatches: 'سيُرسل على {n} دفعة متتابعة ليُغطى النص كله. الملخص والخاتمة وصفحة العنوان تُرسل مع كل دفعة ليبقى التقابل بينها وبين المتن ممكنًا. التكلفة تتناسب مع عدد الدفعات.', confirmSections: 'الأقسام المرسلة: {s}',
     confirmExcluded: 'لا تُرسل أبدًا: المراجع، الإقرارات، الشكر، التمويل، الكلمات المفتاحية.',
     confirmTrunc: 'المخطوطة أطول من الحد؛ {n} موضعًا لن تُرسل ({s}). سيظهر هذا القيد في النتائج والتقرير.',
     confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادمك الوسيط وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
@@ -29,12 +30,13 @@ const S = {
     title: 'Contextual AI analysis',
     sub: 'Reads the abstract, methods, results, tables and conclusion together: numeric/sample consistency, aim–design–conclusion alignment, causality and generalisation, claims needing a citation, and methods gaps. Every finding is programmatically verified against its location and excerpt before display.',
     demo: 'Demo preview — no AI (one local rule: participant count, abstract vs text)', live: 'Claude will be used via your proxy',
-    run: 'Run contextual analysis', rerun: 'Re-run contextual analysis', running: 'Running contextual analysis… this may take a minute.',
+    run: 'Run contextual analysis', rerun: 'Re-run contextual analysis', running: 'Running contextual analysis… this may take a minute.', runningN: 'Running contextual analysis… batch {i} of {n}.',
     notRun: 'Not run yet for this run.', lastRun: 'Last analysis: {d} — model: {m} — prompt version: {v}',
     accepted: 'Verified findings added: {n}', rejectedN: 'Findings withheld (verification failed): {n}', showRejected: 'Why withheld?',
     failed: 'Last analysis failed: {e}. This does not mean the manuscript is fine.',
     confirmTitle: 'What will be sent?', confirmFile: 'File: {f} (version {v})',
-    confirmUnits: '{n} locations (paragraphs and table cells) — about {c} characters', confirmSections: 'Sections sent: {s}',
+    confirmUnits: '{n} locations (paragraphs and table cells) — about {c} characters',
+    confirmBatches: 'Sent in {n} consecutive batches so the whole text is covered. The abstract, conclusion and front matter go with every batch so cross-section comparison stays possible. Cost scales with the number of batches.', confirmSections: 'Sections sent: {s}',
     confirmExcluded: 'Never sent: references, declarations, acknowledgements, funding, keywords.',
     confirmTrunc: 'The manuscript exceeds the limit; {n} location(s) will not be sent ({s}). This limit will appear in the results and report.',
     confirmPolicy: 'Text is sent to the Claude API (Anthropic) via your proxy; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
@@ -56,6 +58,7 @@ function confirmSend(prev) {
         h('ul', { class: 'small' },
           h('li', { dir: 'auto' }, C('confirmFile', { f: prev.fileName, v: prev.version })),
           h('li', {}, C('confirmUnits', { n: prev.units, c: prev.chars })),
+          prev.batches > 1 && h('li', { class: 'strong' }, C('confirmBatches', { n: prev.batches })),
           h('li', {}, C('confirmSections', { s: sectionNames(cov.sentSections, getLang()) })),
           h('li', {}, C('confirmExcluded')),
           cov.truncated && h('li', { class: 'strong' }, C('confirmTrunc', { n: cov.omitted.length, s: sectionNames(cov.omittedSections, getLang()) })),
@@ -67,7 +70,7 @@ function confirmSend(prev) {
   });
 }
 
-const busy = { on: false };
+const busy = { on: false, i: 0, n: 0 };
 
 export function contextualCard(p, run, rerender) {
   if (!['review', 'both'].includes(run.options.path)) return null;
@@ -81,11 +84,12 @@ export function contextualCard(p, run, rerender) {
       if (!(await confirmSend(prev))) return;
       if (!(await ensureConsent())) return;
     }
-    busy.on = true; rerender();
+    busy.on = true; busy.i = 0; busy.n = 0; rerender();
     try {
       const s = getSettings();
       const provider = live ? proxyContextProvider({ url: s.proxyUrl, accessCode: s.accessCode }) : demoContextProvider;
-      const r = await svc.runContextualFor(p.id, run.id, { provider, lang: p.reportLang || getLang(), demo });
+      const r = await svc.runContextualFor(p.id, run.id, { provider, lang: p.reportLang || getLang(), demo,
+        onProgress: (i, n) => { busy.i = i; busy.n = n; rerender(); } });
       toast(C('accepted', { n: r.contextual.accepted }), 'ok');
     } catch (e) { toast(errorText(e), 'err'); }
     busy.on = false; rerender();
@@ -99,7 +103,7 @@ export function contextualCard(p, run, rerender) {
       h('button', { class: 'btn btn-accent', disabled: busy.on, onclick: go }, icon('play', 16), ctx && !ctx.failed ? C('rerun') : C('run')),
     ),
     h('p', { class: 'muted small' }, C('sub')),
-    busy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, C('running'))),
+    busy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, busy.n > 1 ? C('runningN', { i: busy.i, n: busy.n }) : C('running'))),
     !ctx && !busy.on && h('div', { class: 'small muted' }, C('notRun')),
     ctx?.failed && h('div', { class: 'alert alert-err small' }, C('failed', { e: ctx.failed })),
     ctx && !ctx.failed && h('div', { class: 'small' },

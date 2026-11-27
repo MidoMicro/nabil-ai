@@ -64,6 +64,63 @@ export function buildPacket(map, { maxChars = MAX_PACKET_CHARS } = {}) {
   };
 }
 
+// أقسام تُرسل مع كل دفعة: التحليل السياقي يقارن الملخص والخاتمة بباقي المخطوطة،
+// فلو وقعت في دفعة وحدها ضاعت المقارنة التي هي أهم ما يقدّمه هذا الفحص.
+export const ANCHOR_SECTIONS = ['front', 'abstract', 'conclusion'];
+export const MAX_BATCHES = 8;
+
+/**
+ * يقسّم المخطوطة إلى دفعات متتابعة تغطيها كلها، مع تكرار أقسام الإرساء في كل دفعة.
+ * @returns {{ packets: {units, chars}[], coverage, anchors: string[], batches: number }}
+ */
+export function buildPackets(map, { maxChars = MAX_PACKET_CHARS, maxBatches = MAX_BATCHES } = {}) {
+  const all = Object.values(map.units).filter((u) => u.text && u.text.trim());
+  const candidates = all.filter((u) => !EXCLUDED.has(u.section));
+  const size = (u) => u.text.length + u.id.length + 20;
+  const pack = (u) => ({ id: u.id, section: u.section, kind: u.kind, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) });
+  const excludedSections = [...new Set(all.filter((u) => EXCLUDED.has(u.section)).map((u) => u.section))];
+  const base = { total: all.length, excludedSections };
+
+  if (!candidates.length) return { packets: [], anchors: [], batches: 0, coverage: { ...base, sent: 0, omitted: [], omittedSections: [], truncated: false, sentSections: [], tables: [] } };
+
+  const anchorSet = new Set(ANCHOR_SECTIONS);
+  let anchors = candidates.filter((u) => anchorSet.has(u.section));
+  let rest = candidates.filter((u) => !anchorSet.has(u.section));
+  let anchorChars = anchors.reduce((n, u) => n + size(u), 0);
+  // لو كانت أقسام الإرساء وحدها تملأ الحزمة فلا مجال لتكرارها؛ نعود إلى تقسيم بسيط بالترتيب.
+  if (anchorChars > maxChars * 0.5) { rest = candidates; anchors = []; anchorChars = 0; }
+
+  const batches = [];
+  let cur = []; let curChars = 0;
+  const omitted = [];
+  for (const u of rest) {
+    const len = size(u);
+    if (len + anchorChars > maxChars) { omitted.push(u.id); continue; } // وحدة أكبر من الحزمة كلها
+    if (curChars + len + anchorChars > maxChars) { batches.push(cur); cur = []; curChars = 0; }
+    cur.push(u); curChars += len;
+  }
+  if (cur.length) batches.push(cur);
+  for (const extra of batches.splice(maxBatches)) omitted.push(...extra.map((u) => u.id));
+  if (!batches.length && anchors.length) batches.push([]);
+
+  const order = new Map(all.map((u, i) => [u.id, i]));
+  const packets = batches.map((chunk) => {
+    const units = [...anchors, ...chunk].sort((a, b) => order.get(a.id) - order.get(b.id)).map(pack);
+    return { units, chars: units.reduce((n, u) => n + u.text.length + u.id.length + 20, 0) };
+  });
+  const sentIds = new Set(packets.flatMap((pk) => pk.units.map((u) => u.id)));
+  const sent = [...sentIds].map((id) => map.units[id]);
+  return {
+    packets, batches: packets.length, anchors: anchors.map((u) => u.id),
+    coverage: {
+      ...base, sent: sentIds.size, omitted, omittedSections: [...new Set(omitted.map((id) => map.units[id].section))],
+      truncated: omitted.length > 0,
+      sentSections: [...new Set(sent.map((u) => u.section))],
+      tables: [...new Set(sent.filter((u) => u.table).map((u) => u.table))],
+    },
+  };
+}
+
 const NUM_RE = /\d+(?:[.,]\d+)*/g;
 const numsOf = (s) => (normalizeDigits(s || '').match(NUM_RE) || []).map((x) => x.replace(/,(?=\d{3}\b)/g, ''));
 
@@ -269,20 +326,35 @@ export function proxyContextProvider({ url, accessCode }) {
 /**
  * تشغيل كامل مع إعادة محاولة محدودة عند رد غير صالح. لا يعيد ملاحظة لم تمر بالتحقق.
  */
-export async function runContextual({ map, provider, articleType, lang = 'ar', existing = [], maxAttempts = 2, maxChars }) {
-  const packet = buildPacket(map, { maxChars });
-  if (!packet.units.length) return { packet, findings: [], rejected: [], model: null, promptVersion: null, attempts: 0 };
-  let out; let attempts = 0; let lastErr;
-  while (attempts < maxAttempts) {
-    attempts++;
-    try { out = await provider({ units: packet.units, articleType, lang, known: knownFindings(existing) }); break; } catch (e) {
-      lastErr = e;
-      if (e.code !== 'model_output_invalid') throw e;
+export async function runContextual({ map, provider, articleType, lang = 'ar', existing = [], maxAttempts = 2, maxChars, maxBatches, onProgress = null }) {
+  const plan = buildPackets(map, { maxChars, maxBatches });
+  const packet = { units: plan.packets.flatMap((p) => p.units), chars: plan.packets.reduce((n, p) => n + p.chars, 0), coverage: plan.coverage, batches: plan.batches, anchors: plan.anchors };
+  if (!plan.packets.length) return { packet, findings: [], rejected: [], model: null, promptVersion: null, attempts: 0 };
+
+  const findings = []; const rejected = [];
+  let model = null; let promptVersion = null; let attempts = 0;
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  const seenKeys = new Set();
+
+  for (const [i, pk] of plan.packets.entries()) {
+    if (onProgress) onProgress(i + 1, plan.packets.length);
+    let out; let lastErr; let n = 0;
+    while (n < maxAttempts) {
+      n++; attempts++;
+      // الملاحظات المقبولة حتى الآن تُرسل ضمن «المعروف» حتى لا تتكرر بين الدفعات.
+      try { out = await provider({ units: pk.units, articleType, lang, known: knownFindings([...existing, ...findings]) }); break; } catch (e) {
+        lastErr = e;
+        if (e.code !== 'model_output_invalid') throw e;
+      }
     }
+    if (!out) throw lastErr;
+    const r = verifyContextual(out, map, pk, { lang, existing: [...existing, ...findings] });
+    for (const f of r.findings) { if (seenKeys.has(f.key)) continue; seenKeys.add(f.key); findings.push(f); }
+    rejected.push(...r.rejected);
+    model = out.model || model; promptVersion = out.promptVersion || promptVersion;
+    if (out.usage) { usage.input_tokens += out.usage.input_tokens || 0; usage.output_tokens += out.usage.output_tokens || 0; }
   }
-  if (!out) throw lastErr;
-  const { findings, rejected } = verifyContextual(out, map, packet, { lang, existing });
-  return { packet, findings, rejected, model: out.model || null, promptVersion: out.promptVersion || null, usage: out.usage || null, attempts };
+  return { packet, findings, rejected, model, promptVersion, usage, attempts, batches: plan.batches };
 }
 
 // ===== ترجمة الملاحظات عند الطلب =====

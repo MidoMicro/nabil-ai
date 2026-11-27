@@ -7,9 +7,9 @@ import { buildPlan } from '../editor/plan.js';
 import { prepareManuscript } from '../editor/prepare.js';
 import { changesLogBuffer } from '../report/changes-log.js';
 import { readDocx } from '../readers/docx.js';
-import { buildPacket, runContextual, sectionNames, translateFindings } from '../ai/contextual.js';
+import { buildPackets, runContextual, sectionNames, translateFindings } from '../ai/contextual.js';
 import { buildCitationPairs } from '../engine/checks/citation-match.js';
-import { buildCiteMatchPacket, runCitationMatch } from '../ai/citation-match.js';
+import { buildCiteMatchPackets, runCitationMatch } from '../ai/citation-match.js';
 import { readReferenceData } from '../engine/checks/reference-data.js';
 import { runReferenceCheck, CROSSREF_SOURCE } from '../net/crossref.js';
 import { verifyAll } from '../engine/verify.js';
@@ -240,15 +240,16 @@ export async function contextualPreview(projectId, runId) {
   const p = await getProject(projectId);
   const run = await db.get('runs', runId);
   const map = await manuscriptMapFor(p, run);
-  const { units, chars, coverage } = buildPacket(map);
-  return { units: units.length, chars, coverage, fileName: map.fileName, version: map.version };
+  const plan = buildPackets(map);
+  const chars = plan.packets.reduce((n, pk) => n + pk.chars, 0);
+  return { units: plan.coverage.sent, chars, batches: plan.batches, anchors: plan.anchors.length, coverage: plan.coverage, fileName: map.fileName, version: map.version };
 }
 
 /**
  * يشغّل التحليل السياقي على نفس إصدار المخطوطة المرتبط بالتشغيل، ويضيف الملاحظات الموثقة فقط إلى التشغيل.
  * أي تشغيل سابق للتحليل السياقي على نفس التشغيل يُستبدل.
  */
-export async function runContextualFor(projectId, runId, { provider, lang, demo }) {
+export async function runContextualFor(projectId, runId, { provider, lang, demo, onProgress = null }) {
   const p = await getProject(projectId);
   const run = await db.get('runs', runId);
   const map = await manuscriptMapFor(p, run);
@@ -259,12 +260,12 @@ export async function runContextualFor(projectId, runId, { provider, lang, demo 
   const name = { ar: 'التحليل السياقي بالذكاء الاصطناعي', en: 'Contextual AI analysis' };
   const startedAt = new Date().toISOString();
   try {
-    const r = await runContextual({ map, provider, articleType: p.articleType, lang, existing: base });
+    const r = await runContextual({ map, provider, articleType: p.articleType, lang, existing: base, onProgress });
     const { verified, rejected: badEv } = verifyAll(r.findings, { manuscript: map });
     const cov = r.packet.coverage;
     const scope = {
-      ar: `أُرسل ${cov.sent} من ${cov.total} موضعًا (${r.packet.chars} حرفًا) من الإصدار ${map.version}. الأقسام: ${sectionNames(cov.sentSections, 'ar') || '—'}. مستبعد عمدًا: ${sectionNames(cov.excludedSections, 'ar') || '—'}.${cov.truncated ? ` لم يُرسل لضيق الحجم: ${cov.omitted.length} موضعًا من ${sectionNames(cov.omittedSections, 'ar')}.` : ''}`,
-      en: `Sent ${cov.sent} of ${cov.total} locations (${r.packet.chars} chars) from version ${map.version}. Sections: ${sectionNames(cov.sentSections, 'en') || '—'}. Excluded by design: ${sectionNames(cov.excludedSections, 'en') || '—'}.${cov.truncated ? ` Not sent (size limit): ${cov.omitted.length} location(s) in ${sectionNames(cov.omittedSections, 'en')}.` : ''}`,
+      ar: `أُرسل ${cov.sent} من ${cov.total} موضعًا (${r.packet.chars} حرفًا) من الإصدار ${map.version} على ${r.batches} دفعة. الأقسام: ${sectionNames(cov.sentSections, 'ar') || '—'}. مستبعد عمدًا: ${sectionNames(cov.excludedSections, 'ar') || '—'}. الملخص والخاتمة وصفحة العنوان تُرسل مع كل دفعة ليبقى التقابل بينها وبين المتن ممكنًا.${cov.truncated ? ` لم يُرسل: ${cov.omitted.length} موضعًا من ${sectionNames(cov.omittedSections, 'ar')}.` : ''}`,
+      en: `Sent ${cov.sent} of ${cov.total} locations (${r.packet.chars} chars) from version ${map.version} in ${r.batches} batch(es). Sections: ${sectionNames(cov.sentSections, 'en') || '—'}. Excluded by design: ${sectionNames(cov.excludedSections, 'en') || '—'}. Abstract, conclusion and front matter are sent with every batch so cross-section comparison stays possible.${cov.truncated ? ` Not sent: ${cov.omitted.length} location(s) in ${sectionNames(cov.omittedSections, 'en')}.` : ''}`,
     };
     checks.push({ id: 'contextual', name, status: cov.truncated ? 'partial' : 'done', scope,
       reason: demo ? { ar: 'معاينة تجريبية: قاعدة محلية واحدة، بدون ذكاء اصطناعي.', en: 'Demo preview: a single local rule, no AI.' } : (cov.truncated ? { ar: 'جزء من المخطوطة لم يُحلَّل؛ غياب ملاحظة فيه لا يعني سلامته.', en: 'Part of the manuscript was not analysed; no finding there does not mean it is fine.' } : null) });
@@ -272,7 +273,7 @@ export async function runContextualFor(projectId, runId, { provider, lang, demo 
     run.checks = checks;
     run.contextual = {
       at: startedAt, demo: !!demo, model: r.model, promptVersion: r.promptVersion, attempts: r.attempts, usage: r.usage,
-      fileName: map.fileName, version: map.version, coverage: cov, chars: r.packet.chars,
+      fileName: map.fileName, version: map.version, coverage: cov, chars: r.packet.chars, batches: r.batches,
       accepted: verified.length,
       rejected: [...r.rejected, ...badEv.map((x) => ({ title: x.finding.title?.en || '—', reasons: x.problems }))],
     };
@@ -403,15 +404,15 @@ export async function citationMatchPreview(projectId, runId) {
   const run = await db.get('runs', runId);
   const map = await manuscriptMapFor(p, run);
   const { pairs, info } = buildCitationPairs(map);
-  const packet = buildCiteMatchPacket(pairs);
-  return { pairs: pairs.length, sent: packet.items.length, chars: packet.chars, truncated: packet.truncated, info, fileName: map.fileName, version: map.version };
+  const plan = buildCiteMatchPackets(pairs);
+  return { pairs: pairs.length, sent: plan.sent, chars: plan.packets.reduce((n, pk) => n + pk.chars, 0), batches: plan.batches, truncated: plan.truncated, info, fileName: map.fileName, version: map.version };
 }
 
 /**
  * فحص تطابق الاستشهاد مع المرجع. لا يُنتج حالة «مطابق» أبدًا: كل ملاحظة «يحتاج تحققًا».
  * أي تشغيل سابق لهذا الفحص على نفس التشغيل يُستبدل.
  */
-export async function runCitationMatchFor(projectId, runId, { provider, lang, demo }) {
+export async function runCitationMatchFor(projectId, runId, { provider, lang, demo, onProgress = null }) {
   const p = await getProject(projectId);
   const run = await db.get('runs', runId);
   const map = await manuscriptMapFor(p, run);
@@ -429,11 +430,11 @@ export async function runCitationMatchFor(projectId, runId, { provider, lang, de
       run.citationMatch = { at: startedAt, demo: !!demo, pairs: 0, info };
       return persistSection(runId, run, { isOwn: (f) => String(f.key).startsWith('review:citation_mismatch:'), checkId: 'citation_match', key: 'citationMatch', setModel: !demo });
     }
-    const r = await runCitationMatch({ pairs, ms: map, provider, lang });
+    const r = await runCitationMatch({ pairs, ms: map, provider, lang, onProgress });
     const { verified, rejected: badEv } = verifyAll(r.findings, { manuscript: map });
     const scope = {
-      ar: `فُحص ${r.packet.items.length} زوجًا من ${pairs.length} (جملة ← مرجع) في ${info.references} مرجعًا، من الإصدار ${map.version}.${r.packet.truncated ? ` لم يُرسل لضيق الحجم: ${r.packet.omitted.length} زوجًا.` : ''} الحكم على بيانات المرجع في القائمة فقط، لا على نص المقال المرجعي.`,
-      en: `Checked ${r.packet.items.length} of ${pairs.length} (sentence → reference) pairs across ${info.references} references, from version ${map.version}.${r.packet.truncated ? ` Not sent (size limit): ${r.packet.omitted.length} pair(s).` : ''} Judged on the reference entry in the list only, not on the cited article's text.`,
+      ar: `فُحص ${r.packet.items.length} زوجًا من ${pairs.length} (جملة ← مرجع) في ${info.references} مرجعًا، من الإصدار ${map.version}، على ${r.batches} دفعة.${r.packet.truncated ? ` لم يُرسل: ${r.packet.omitted.length} زوجًا.` : ''} الحكم على بيانات المرجع في القائمة فقط، لا على نص المقال المرجعي.`,
+      en: `Checked ${r.packet.items.length} of ${pairs.length} (sentence → reference) pairs across ${info.references} references, from version ${map.version}, in ${r.batches} batch(es).${r.packet.truncated ? ` Not sent: ${r.packet.omitted.length} pair(s).` : ''} Judged on the reference entry in the list only, not on the cited article's text.`,
     };
     checks.push({ id: 'citation_match', name, status: r.packet.truncated ? 'partial' : 'done', scope,
       reason: demo
@@ -443,7 +444,7 @@ export async function runCitationMatchFor(projectId, runId, { provider, lang, de
     run.checks = checks;
     run.citationMatch = {
       at: startedAt, demo: !!demo, model: r.model, promptVersion: r.promptVersion, usage: r.usage,
-      fileName: map.fileName, version: map.version, pairs: pairs.length, sent: r.packet.items.length,
+      fileName: map.fileName, version: map.version, pairs: pairs.length, sent: r.packet.items.length, batches: r.batches,
       info, accepted: verified.length,
       rejected: [...r.rejected, ...badEv.map((x) => ({ key: x.finding.key, reasons: x.problems }))],
     };

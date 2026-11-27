@@ -36,6 +36,25 @@ export function buildCiteMatchPacket(pairs, { maxChars = MAX_CITEMATCH_PACKET } 
   return { items, chars, omitted, truncated: omitted.length > 0 };
 }
 
+export const MAX_CITEMATCH_BATCHES = 8;
+
+/** يقسّم الأزواج إلى دفعات متتابعة تغطيها كلها. */
+export function buildCiteMatchPackets(pairs, { maxChars = MAX_CITEMATCH_PACKET, maxBatches = MAX_CITEMATCH_BATCHES } = {}) {
+  const packets = []; const omitted = [];
+  let cur = []; let chars = 0;
+  for (const p of pairs) {
+    const item = { key: pairKey(p), refNum: p.refNum, sentence: p.sentence.slice(0, MAX_SENTENCE), reference: p.refTitle.slice(0, MAX_TITLE) };
+    const size = JSON.stringify(item).length;
+    if (size > maxChars) { omitted.push(item.key); continue; }
+    if (chars + size > maxChars) { packets.push({ items: cur, chars }); cur = []; chars = 0; }
+    cur.push(item); chars += size;
+  }
+  if (cur.length) packets.push({ items: cur, chars });
+  for (const extra of packets.splice(maxBatches)) omitted.push(...extra.items.map((it) => it.key));
+  const sent = packets.reduce((n, pk) => n + pk.items.length, 0);
+  return { packets, batches: packets.length, sent, omitted, truncated: omitted.length > 0 };
+}
+
 /** تحقق برمجي صارم من حكم واحد قبل عرضه. */
 export function verifyJudgment(item, j) {
   const reasons = [];
@@ -118,33 +137,37 @@ function findingFor(pair, v, ms) {
 }
 
 /** تشغيل كامل: أزواج ← حزمة ← مزود ← تحقق ← ملاحظات. */
-export async function runCitationMatch({ pairs, ms, provider, lang = 'ar', maxAttempts = 2 }) {
-  const packet = buildCiteMatchPacket(pairs);
+export async function runCitationMatch({ pairs, ms, provider, lang = 'ar', maxAttempts = 2, maxChars, maxBatches, onProgress = null }) {
+  const plan = buildCiteMatchPackets(pairs, { maxChars, maxBatches });
+  const packet = { items: plan.packets.flatMap((p) => p.items), chars: plan.packets.reduce((n, p) => n + p.chars, 0), omitted: plan.omitted, truncated: plan.truncated, batches: plan.batches };
   if (!packet.items.length) return { packet, findings: [], rejected: [], model: null, promptVersion: null };
-  let out; let n = 0; let err;
-  while (n < maxAttempts) {
-    n++;
-    try { out = await provider({ items: packet.items, lang }); break; } catch (e) { err = e; if (e.code !== 'model_output_invalid') throw e; }
-  }
-  if (!out) throw err;
 
-  const byKey = new Map(packet.items.map((it) => [it.key, it]));
   const pairByKey = new Map(pairs.map((p) => [pairKey(p), p]));
   const findings = []; const rejected = [];
   const seen = new Set();
-  for (const j of out.judgments || []) {
-    const item = byKey.get(j?.key);
-    if (!item) { rejected.push({ key: j?.key || '—', reasons: ['key_not_sent'] }); continue; }
-    if (seen.has(j.key)) { rejected.push({ key: j.key, reasons: ['duplicate'] }); continue; }
-    seen.add(j.key);
-    const v = verifyJudgment(item, j);
-    if (!v.ok) { rejected.push({ key: j.key, reasons: v.reasons }); continue; }
-    const pair = pairByKey.get(j.key);
-    findings.push(findingFor({ ...pair, quoteSource: v.quote }, v, ms));
+  let model = null; let promptVersion = null; let attempts = 0; let demo = false;
+  const usage = { input_tokens: 0, output_tokens: 0 };
+
+  for (const [i, pk] of plan.packets.entries()) {
+    if (onProgress) onProgress(i + 1, plan.packets.length);
+    let out; let err; let n = 0;
+    while (n < maxAttempts) {
+      n++; attempts++;
+      try { out = await provider({ items: pk.items, lang }); break; } catch (e) { err = e; if (e.code !== 'model_output_invalid') throw e; }
+    }
+    if (!out) throw err;
+    const byKey = new Map(pk.items.map((it) => [it.key, it]));
+    for (const j of out.judgments || []) {
+      const item = byKey.get(j?.key);
+      if (!item) { rejected.push({ key: j?.key || '—', reasons: ['key_not_sent'] }); continue; }
+      if (seen.has(j.key)) { rejected.push({ key: j.key, reasons: ['duplicate'] }); continue; }
+      seen.add(j.key);
+      const v = verifyJudgment(item, j);
+      if (!v.ok) { rejected.push({ key: j.key, reasons: v.reasons }); continue; }
+      findings.push(findingFor({ ...pairByKey.get(j.key), quoteSource: v.quote }, v, ms));
+    }
+    model = out.model || model; promptVersion = out.promptVersion || promptVersion; demo = demo || !!out.demo;
+    if (out.usage) { usage.input_tokens += out.usage.input_tokens || 0; usage.output_tokens += out.usage.output_tokens || 0; }
   }
-  return {
-    packet, findings, rejected,
-    model: out.model || null, promptVersion: out.promptVersion || null, usage: out.usage || null,
-    demo: !!out.demo, attempts: n,
-  };
+  return { packet, findings, rejected, model, promptVersion, usage, demo, attempts, batches: plan.batches };
 }

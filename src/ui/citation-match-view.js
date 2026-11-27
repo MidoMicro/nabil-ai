@@ -14,7 +14,7 @@ const S = {
     sub: 'يربط كل جملة تحمل إحالة رقمية بالمرجع الذي استشهدت به، ويبحث عن تعارض واضح في الموضوع. الحكم على بيانات المرجع في القائمة فقط، لا على نص المقال المرجعي، فهو قرينة لا إثبات. كل ملاحظة تخرج بحالة «يحتاج تحققًا».',
     demo: 'معاينة تجريبية — الأزواج تُبنى برمجيًا ولا يصدر أي حكم بدون ذكاء اصطناعي',
     live: 'سيُستخدم Claude عبر خادمك الوسيط',
-    run: 'فحص تطابق الاستشهادات', rerun: 'إعادة فحص التطابق', running: 'جارٍ فحص التطابق… قد يستغرق دقيقة.',
+    run: 'فحص تطابق الاستشهادات', rerun: 'إعادة فحص التطابق', running: 'جارٍ فحص التطابق… قد يستغرق دقيقة.', runningN: 'جارٍ فحص التطابق… الدفعة {i} من {n}.',
     notRun: 'لم يُشغَّل بعد على هذا التشغيل.',
     lastRun: 'آخر فحص: {d} — النموذج: {m} — إصدار التعليمات: {v}',
     pairs: 'أزواج فُحصت: {sent} من {all} — المراجع: {refs}',
@@ -24,6 +24,7 @@ const S = {
     noPairs: 'لا توجد إحالات رقمية مرتبطة بمراجع في القائمة. نمط مؤلف-سنة غير مدعوم في هذا الفحص.',
     confirmTitle: 'ما الذي سيُرسل؟', confirmFile: 'الملف: {f} (الإصدار {v})',
     confirmPairs: '{n} زوجًا: الجملة المستشهِدة وعنوان المرجع فقط — نحو {c} حرف',
+    confirmBatches: 'سيُرسل على {n} دفعة متتابعة لتُفحص كل الأزواج. التكلفة تتناسب مع عدد الدفعات.',
     confirmExcluded: 'لا يُرسل: بقية المخطوطة، ولا بيانات المؤلفين، ولا نص المقالات المرجعية.',
     confirmTrunc: 'عدد الأزواج أكبر من الحد؛ {n} زوجًا لن يُرسل. سيظهر هذا القيد في النتائج والتقرير.',
     confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادمك الوسيط وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
@@ -35,7 +36,7 @@ const S = {
     sub: 'Links every sentence carrying a numeric citation to the reference it cites and looks for a clear subject conflict. Judged on the reference entry in the list only, not on the cited article’s text, so it is an indication rather than proof. Every finding comes out as “needs verification”.',
     demo: 'Demo preview — pairs are built programmatically and no judgement is produced without AI',
     live: 'Claude will be used via your proxy',
-    run: 'Check citation matches', rerun: 'Re-check citation matches', running: 'Checking citation matches… this may take a minute.',
+    run: 'Check citation matches', rerun: 'Re-check citation matches', running: 'Checking citation matches… this may take a minute.', runningN: 'Checking citation matches… batch {i} of {n}.',
     notRun: 'Not run yet for this run.',
     lastRun: 'Last check: {d} — model: {m} — prompt version: {v}',
     pairs: 'Pairs checked: {sent} of {all} — references: {refs}',
@@ -45,6 +46,7 @@ const S = {
     noPairs: 'No numeric citations linked to list references. Author–year style is not supported by this check.',
     confirmTitle: 'What will be sent?', confirmFile: 'File: {f} (version {v})',
     confirmPairs: '{n} pairs: the citing sentence and the reference title only — about {c} characters',
+    confirmBatches: 'Sent in {n} consecutive batches so every pair is checked. Cost scales with the number of batches.',
     confirmExcluded: 'Not sent: the rest of the manuscript, author details, or the text of the cited articles.',
     confirmTrunc: 'There are more pairs than the limit; {n} pair(s) will not be sent. This limit will appear in the results and report.',
     confirmPolicy: 'Text is sent to the Claude API (Anthropic) via your proxy; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
@@ -64,6 +66,7 @@ function confirmSend(prev) {
         h('ul', { class: 'small' },
           h('li', { dir: 'auto' }, C('confirmFile', { f: prev.fileName, v: prev.version })),
           h('li', {}, C('confirmPairs', { n: prev.sent, c: prev.chars })),
+          prev.batches > 1 && h('li', { class: 'strong' }, C('confirmBatches', { n: prev.batches })),
           h('li', {}, C('confirmExcluded')),
           prev.truncated && h('li', { class: 'strong' }, C('confirmTrunc', { n: prev.pairs - prev.sent })),
         ),
@@ -76,7 +79,7 @@ function confirmSend(prev) {
   });
 }
 
-const busy = { on: false };
+const busy = { on: false, i: 0, n: 0 };
 
 export function citationMatchCard(p, run, rerender) {
   if (!['review', 'both'].includes(run.options.path)) return null;
@@ -91,11 +94,12 @@ export function citationMatchCard(p, run, rerender) {
       if (!(await confirmSend(prev))) return;
       if (!(await ensureConsent())) return;
     }
-    busy.on = true; rerender();
+    busy.on = true; busy.i = 0; busy.n = 0; rerender();
     try {
       const s = getSettings();
       const provider = live ? proxyCiteMatchProvider({ url: s.proxyUrl, accessCode: s.accessCode }) : demoCiteMatchProvider;
-      const r = await svc.runCitationMatchFor(p.id, run.id, { provider, lang: p.reportLang || getLang(), demo });
+      const r = await svc.runCitationMatchFor(p.id, run.id, { provider, lang: p.reportLang || getLang(), demo,
+        onProgress: (i, n) => { busy.i = i; busy.n = n; rerender(); } });
       toast(C('accepted', { n: r.citationMatch.accepted || 0 }), 'ok');
     } catch (e) { toast(errorText(e), 'err'); }
     busy.on = false; rerender();
@@ -109,7 +113,7 @@ export function citationMatchCard(p, run, rerender) {
       h('button', { class: 'btn btn-accent', disabled: busy.on, onclick: go }, icon('play', 16), cm && !cm.failed ? C('rerun') : C('run')),
     ),
     h('p', { class: 'muted small' }, C('sub')),
-    busy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, C('running'))),
+    busy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, busy.n > 1 ? C('runningN', { i: busy.i, n: busy.n }) : C('running'))),
     !cm && !busy.on && h('div', { class: 'small muted' }, C('notRun')),
     cm?.failed && h('div', { class: 'alert alert-err small' }, C('failed', { e: cm.failed })),
     cm && !cm.failed && h('div', { class: 'small' },

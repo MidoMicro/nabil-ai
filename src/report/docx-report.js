@@ -10,7 +10,9 @@ import { describeLimit } from '../engine/guidelines.js';
 const FONT = 'Arial';
 const T = {
   ar: {
-    title: 'تقرير Nabil AI', subtitle: 'مراجعة المخطوطة ومطابقة شروط المجلة', dev: 'نسخة تطوير — المرحلة 2. لم يُستخدم أي نموذج ذكاء اصطناعي؛ كل الفحوص برمجية وتمت على جهاز المستخدم.',
+    title: 'تقرير Nabil AI', subtitle: 'مراجعة المخطوطة ومطابقة شروط المجلة', dev: 'نسخة تطوير. لم يُستخدم أي نموذج ذكاء اصطناعي في هذا التقرير؛ كل الفحوص برمجية وتمت على جهاز المستخدم.',
+    devAiAny: 'نسخة تطوير. الفحوص البرمجية تمت على جهاز المستخدم. الفحوص التي استخدمت نموذج ذكاء اصطناعي في هذا التقرير: {list}. كل ملاحظة منها مرّت بتحقق برمجي من موضعها ومقتطفها الحرفي قبل العرض، وحُجب {r} حكمًا لفشل التحقق. نطاق كل فحص وما لم يُفحص مذكوران في جدول الفحوص.',
+    aiCtx: 'التحليل السياقي ({m}، تعليمات {v}، {n} من {t} موضعًا)', aiCite: 'تطابق الاستشهاد مع المرجع ({m}، تعليمات {v}، {n} من {t} زوجًا)',
     devDemo: 'نسخة تطوير. التحليل السياقي في هذا التقرير «معاينة تجريبية» بقاعدة محلية واحدة، بدون ذكاء اصطناعي. باقي الفحوص برمجية على جهاز المستخدم.',
     devAi: 'نسخة تطوير. الفحوص البرمجية تمت على جهاز المستخدم. ملاحظات «تحليل سياقي» مصدرها نموذج ذكاء اصطناعي ({m}، تعليمات {v}) أُرسل له {n} من {t} موضعًا من المخطوطة؛ كل ملاحظة تحقق برمجيًا من موضعها ومقتطفها، وحُجبت {r} ملاحظة فشلت في التحقق. هي ملاحظات تحتاج مراجعة المؤلف وليست أحكامًا نهائية.',
     synthetic: 'تنبيه: هذا التقرير مبني على ملفات اختبار اصطناعية.', project: 'المشروع', journal: 'المجلة المستهدفة', type: 'نوع المقال', date: 'تاريخ التشغيل', path: 'المسار',
@@ -26,7 +28,9 @@ const T = {
     noFindings: 'لم تظهر ملاحظات في الفحوص المكتملة.', yes: 'ينطبق', no: 'لا ينطبق على نوع المقال',
   },
   en: {
-    title: 'Nabil AI Report', subtitle: 'Manuscript review and journal compliance', dev: 'Development build — Phase 2. No AI model was used; all checks are programmatic and ran on the user’s device.',
+    title: 'Nabil AI Report', subtitle: 'Manuscript review and journal compliance', dev: 'Development build. No AI model was used in this report; all checks are programmatic and ran on the user’s device.',
+    devAiAny: 'Development build. Programmatic checks ran on the user’s device. Checks in this report that used an AI model: {list}. Every finding from them was programmatically verified against its location and verbatim excerpt before display, and {r} judgement(s) were withheld for failing that check. Each check’s scope and what was not checked are in the checks table.',
+    aiCtx: 'contextual analysis ({m}, prompt {v}, {n} of {t} locations)', aiCite: 'citation–reference match ({m}, prompt {v}, {n} of {t} pairs)',
     devDemo: 'Development build. Contextual analysis in this report is a “demo preview” using one local rule, no AI. Other checks are programmatic and ran on the user’s device.',
     devAi: 'Development build. Programmatic checks ran on the user’s device. “Contextual analysis” findings come from an AI model ({m}, prompt {v}) that received {n} of {t} manuscript locations; each finding was programmatically verified against its location and excerpt, and {r} finding(s) failing verification were withheld. They need the author’s review and are not final judgements.',
     synthetic: 'Notice: this report is based on synthetic test files.', project: 'Project', journal: 'Target journal', type: 'Article type', date: 'Run date', path: 'Path',
@@ -78,11 +82,19 @@ export async function buildReport({ project, run, followUps = {}, lang = 'ar' })
   const children = [];
   children.push(para(L.title, { bold: true, size: 40, after: 40 }));
   children.push(para(L.subtitle, { size: 26, color: '555555', after: 160 }));
+  // سطر المصدر يذكر كل فحص استخدم نموذجًا فعلًا. لا يجوز أن يقول التقرير «لم يُستخدم ذكاء اصطناعي»
+  // بينما فيه ملاحظات من فحص الاستشهادات أو التحليل السياقي.
   const ctx = run.contextual && !run.contextual.failed ? run.contextual : null;
-  const aiLine = !ctx ? L.dev : ctx.demo ? L.devDemo : L.devAi
-    .replace('{m}', ctx.model || '—').replace('{v}', ctx.promptVersion || '—')
-    .replace('{n}', String(ctx.coverage?.sent ?? '—')).replace('{t}', String(ctx.coverage?.total ?? '—'))
-    .replace('{r}', String(ctx.rejected?.length || 0));
+  const cm = run.citationMatch && !run.citationMatch.failed && run.citationMatch.sent ? run.citationMatch : null;
+  const fill = (tpl, x, n, t) => tpl.replace('{m}', x.model || '—').replace('{v}', x.promptVersion || '—')
+    .replace('{n}', String(n ?? '—')).replace('{t}', String(t ?? '—'));
+  const parts = [];
+  if (ctx && !ctx.demo) parts.push(fill(L.aiCtx, ctx, ctx.coverage?.sent, ctx.coverage?.total));
+  if (cm && !cm.demo) parts.push(fill(L.aiCite, cm, cm.sent, cm.pairs));
+  const withheld = (ctx && !ctx.demo ? ctx.rejected?.length || 0 : 0) + (cm && !cm.demo ? cm.rejected?.length || 0 : 0);
+  const aiLine = parts.length
+    ? L.devAiAny.replace('{list}', parts.join(lang === 'en' ? '; ' : '؛ ')).replace('{r}', String(withheld))
+    : (ctx?.demo || cm?.demo) ? L.devDemo : L.dev;
   children.push(para(aiLine, { size: 18, color: '8A5A00', italics: true }));
   if (project.synthetic) children.push(para(L.synthetic, { size: 18, color: 'B00020', bold: true }));
   children.push(kv([
