@@ -303,3 +303,13 @@ details[open].card summary::before { transform: rotate(90deg); }
 .group-title { font-size: 1rem; margin: 1rem 0 .5rem; display: flex; align-items: center; gap: .3rem; color: var(--muted, #555); }
 .group-title.ctx { color: var(--violet); }
 .calc { font-family: ui-monospace, monospace; font-size: .88rem; }
+/* المرحلة 4 */
+.st-verified_edit { background: var(--ok-bg); color: var(--ok); border-color: #bfe3cc; }
+.st-pending_edit { background: var(--err-bg); color: var(--err); border-color: #f1c4cb; }
+.st-needs_decision { background: var(--warn-bg); color: var(--warn); border-color: #f2dca8; }
+.st-justified_reply { background: var(--info-bg); color: var(--info); border-color: #c8dced; }
+.track-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.track-table th, .track-table td { border: 1px solid var(--line); padding: .45rem .5rem; vertical-align: top; text-align: start; }
+.track-table th { background: #f4f6f9; }
+.track-table td.cmt { max-width: 340px; }
+.cmp-stats { display: flex; flex-wrap: wrap; gap: .5rem; margin: .4rem 0; }

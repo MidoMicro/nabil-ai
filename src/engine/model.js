@@ -1,8 +1,8 @@
 // نموذج الملاحظة والتسميات الموحدة (عربي/إنجليزي).
 import { excerptAround } from '../core/text.js';
 
-export const ENGINE_VERSION = 'engine-0.5.2';
-export const RULES_VERSION = 'rules-phase3-2026.11';
+export const ENGINE_VERSION = 'engine-0.6.0';
+export const RULES_VERSION = 'rules-phase4-2026.11';
 
 export const STATUS = {
   compliant: { ar: 'مطابق', en: 'Compliant' },
@@ -11,10 +11,15 @@ export const STATUS = {
   needs_verification: { ar: 'يحتاج تحققًا', en: 'Needs verification' },
   needs_author_data: { ar: 'يحتاج بيانات من المؤلف', en: 'Needs author data' },
   not_applicable: { ar: 'غير منطبق', en: 'Not applicable' },
+  // المرحلة 4: حالات طلبات المحكّمين
+  verified_edit: { ar: 'تم التحقق من التعديل', en: 'Change verified' },
+  pending_edit: { ar: 'بانتظار تعديل', en: 'Change pending' },
+  needs_decision: { ar: 'يحتاج بيانات أو قرارًا', en: 'Needs data or decision' },
+  justified_reply: { ar: 'رد مبرر ينتظر اعتماد المؤلف', en: 'Justified reply awaiting approval' },
 };
 export const PRIORITY = { high: { ar: 'عالية', en: 'High' }, medium: { ar: 'متوسطة', en: 'Medium' }, low: { ar: 'منخفضة', en: 'Low' } };
 export const FOLLOW = { open: { ar: 'مفتوح', en: 'Open' }, done: { ar: 'تم', en: 'Done' }, needs_decision: { ar: 'يحتاج قرارًا', en: 'Needs decision' } };
-export const PATHS = { review: { ar: 'مراجعة المخطوطة', en: 'Manuscript review' }, journal: { ar: 'مطابقة شروط المجلة', en: 'Journal compliance' } };
+export const PATHS = { review: { ar: 'مراجعة المخطوطة', en: 'Manuscript review' }, journal: { ar: 'مطابقة شروط المجلة', en: 'Journal compliance' }, compare: { ar: 'مقارنة النسخ والرد على المحكّمين', en: 'Version comparison & reviewer response' } };
 export const METHOD = { programmatic: { ar: 'فحص برمجي', en: 'Programmatic check' }, contextual: { ar: 'تحليل سياقي', en: 'Contextual analysis' }, manual: { ar: 'تحقق يدوي', en: 'Manual verification' } };
 export const OBLIGATION = { mandatory: { ar: 'إلزامي', en: 'Mandatory' }, recommended: { ar: 'موصى به', en: 'Recommended' }, unspecified: { ar: 'غير محدد', en: 'Unspecified' } };
 export const ARTICLE_TYPES = {
@@ -59,6 +64,6 @@ export function makeFinding(f) {
     method: f.method || 'programmatic',
     fix: f.fix || null, // بيانات تساعد خطة التعديل (المرحلة 3)
     calculations: f.calculations || null, // حسبات متحقَّق منها (التحليل السياقي)
-    followUp: f.followUp || (f.status === 'compliant' || f.status === 'not_applicable' ? 'done' : 'open'),
+    followUp: f.followUp || (['compliant', 'not_applicable', 'verified_edit'].includes(f.status) ? 'done' : 'open'),
   };
 }

@@ -9,6 +9,9 @@ import { changesLogBuffer } from '../report/changes-log.js';
 import { readDocx } from '../readers/docx.js';
 import { buildPacket, runContextual, sectionNames, translateFindings } from '../ai/contextual.js';
 import { verifyAll } from '../engine/verify.js';
+import { runCompare, COMPARE_VERSION } from '../engine/compare.js';
+import { readAny } from '../engine/run.js';
+import { ENGINE_VERSION, RULES_VERSION } from '../engine/model.js';
 
 let pdfjsPromise = null;
 async function getPdfjs() {
@@ -32,7 +35,7 @@ export async function createProject({ name, journal, articleType, reportLang, pa
   const now = new Date().toISOString();
   const p = {
     id: uid('prj'), name: name.trim(), journal: (journal || '').trim(), articleType, reportLang, path, synthetic,
-    createdAt: now, updatedAt: now, files: { manuscript: [], guidelines: [], template: [] }, followUps: {}, runIds: [],
+    createdAt: now, updatedAt: now, files: { manuscript: [], guidelines: [], template: [], comments: [], response: [] }, followUps: {}, runIds: [],
   };
   await db.put('projects', p);
   return p;
@@ -50,8 +53,8 @@ export async function addFile(projectId, role, { name, data }) {
   if (role === 'manuscript' && kind !== 'zip') {
     throw new FileRejected('bad_type', kind === 'ole' ? 'صيغة ‎.doc القديمة غير مدعومة. احفظ المخطوطة بصيغة ‎.docx.' : 'المخطوطة يجب أن تكون ملف Word بصيغة DOCX.', 'Manuscript must be DOCX');
   }
-  if ((role === 'guidelines' || role === 'template') && kind !== 'zip' && kind !== 'pdf') {
-    throw new FileRejected('bad_type', 'دليل المؤلفين والقالب يجب أن يكونا PDF أو DOCX.', 'Guidelines/template must be PDF or DOCX');
+  if (['guidelines', 'template', 'comments', 'response'].includes(role) && kind !== 'zip' && kind !== 'pdf') {
+    throw new FileRejected('bad_type', 'هذا الملف يجب أن يكون PDF أو DOCX.', 'This file must be PDF or DOCX');
   }
   const p = await getProject(projectId);
   p.files[role] = p.files[role] || [];
@@ -110,6 +113,13 @@ export async function setFollowUp(projectId, key, patch) {
 export function staleness(p, run) {
   if (!run) return null;
   const out = [];
+  if (run.options.path === 'compare') {
+    for (const role of ['manuscript', 'comments', 'response']) {
+      const f = activeFile(p, role);
+      if (f && run.fileVersions[role] !== f.version) out.push({ role, version: f.version });
+    }
+    return out.length ? out : null;
+  }
   const m = activeFile(p, 'manuscript');
   const g = activeFile(p, 'guidelines');
   if (m && run.fileVersions.manuscript !== m.version) out.push({ role: 'manuscript', version: m.version });
@@ -266,4 +276,63 @@ export async function translateContextualFor(projectId, runId, { provider, targe
   run.contextual.translations = { ...(run.contextual.translations || {}), [target]: { at: new Date().toISOString(), model: r.model, promptVersion: r.promptVersion, applied: r.applied.length, failed: r.failed } };
   await db.put('runs', run);
   return r;
+}
+
+
+// ===================== المرحلة 4: مقارنة النسخ والرد على المحكّمين =====================
+/**
+ * يقارن نسختين من المخطوطة ويطابق التعليقات والردود. a/b أرقام إصدارات المخطوطة (الافتراضي: السابق مقابل الحالي).
+ */
+export async function runCompareProject(projectId, { a = null, b = null } = {}) {
+  const p = await getProject(projectId);
+  const ms = p.files.manuscript || [];
+  if (ms.length < 2) throw Object.assign(new Error('Need two manuscript versions'), { messageAr: 'المقارنة تحتاج نسختين من المخطوطة: ارفع النسخة المعدلة كإصدار جديد.' });
+  const eB = b ? ms.find((f) => f.version === b) : ms.at(-1);
+  const eA = a ? ms.find((f) => f.version === a) : ms[ms.indexOf(eB) - 1] || ms[0];
+  const c = activeFile(p, 'comments');
+  if (!c) throw Object.assign(new Error('Upload reviewer comments'), { messageAr: 'ارفع ملف تعليقات المحكّمين وقرار المحرر.' });
+  const rr = activeFile(p, 'response');
+  const [dA, dB, dC, dR] = await Promise.all([db.get('files', eA.fileId), db.get('files', eB.fileId), db.get('files', c.fileId), rr ? db.get('files', rr.fileId) : null]);
+  const needsPdf = c.kind === 'pdf' || rr?.kind === 'pdf';
+  const pdfjs = needsPdf ? await getPdfjs() : null;
+  const pdfOptions = { standardFontDataUrl: new URL('pdfjs/standard_fonts/', location.href).href };
+  const A = await readDocx(dA.data, { fileName: eA.name, version: eA.version });
+  const B = await readDocx(dB.data, { fileName: eB.name, version: eB.version });
+  const C = await readAny(dC.data, { fileName: c.name, version: c.version, ...pdfOptions }, pdfjs);
+  const R = dR ? await readAny(dR.data, { fileName: rr.name, version: rr.version, ...pdfOptions }, pdfjs) : null;
+  const out = await runCompare({ A, B, C, R, bufA: dA.data, bufB: dB.data });
+  const { verified, rejected } = verifyAll(out.findings, out.maps);
+  const contexts = {};
+  for (const f of verified) for (const e of f.evidence) { const u = out.maps[e.role]?.units[e.unitId]; if (u) contexts[`${e.role}:${e.unitId}`] = u.text.length > 2000 ? `${u.text.slice(0, 2000)}…` : u.text; }
+  const coverage = [
+    ...(C.fullyUnreadable ? [{ ar: 'ملف التعليقات غير مقروء (ممسوح ضوئيًا؟).', en: 'Comments file is unreadable (scanned?).' }] : []),
+    { ar: 'مقارنة الأشكال تعتمد على التسميات والإحالات وملفات الصور داخل المستند؛ تعديل داخل صورة منفصلة لا يمكن التحقق منه برمجيًا.', en: 'Figure comparison uses captions, citations and embedded image files; a change inside a separate image file cannot be verified programmatically.' },
+    { ar: 'التحقق من «تحليل جديد» يبحث عن نص جديد أو معدّل يصفه؛ لا يتحقق من صحة النتائج نفسها.', en: 'Checking a “new analysis” looks for new or changed text describing it; it does not verify the results themselves.' },
+    ...(out.unmatchedResponses.length ? [{ ar: `ردود في الخطاب لا تقابل تعليقًا بنفس الرقم: ${out.unmatchedResponses.join('، ')}.`, en: `Replies in the letter with no matching comment number: ${out.unmatchedResponses.join(', ')}.` }] : []),
+  ];
+  const run = {
+    id: uid('run'), projectId, engineVersion: ENGINE_VERSION, rulesVersion: RULES_VERSION, compareVersion: COMPARE_VERSION, model: null,
+    createdAt: new Date().toISOString(), options: { path: 'compare', articleType: p.articleType, reportLang: p.reportLang },
+    files: [
+      { role: 'original', fileName: eA.name, version: eA.version, sha256: eA.sha256, bytes: dA.data.byteLength },
+      { role: 'revised', fileName: eB.name, version: eB.version, sha256: eB.sha256, bytes: dB.data.byteLength },
+      { role: 'comments', fileName: c.name, version: c.version, sha256: c.sha256, bytes: dC.data.byteLength },
+      ...(rr ? [{ role: 'response', fileName: rr.name, version: rr.version, sha256: rr.sha256, bytes: dR.data.byteLength }] : []),
+    ],
+    checks: [
+      { id: 'compare_versions', name: { ar: 'مقارنة النسختين', en: 'Compare versions' }, status: 'done', scope: { ar: `فقرات: ${out.summary.unchanged} دون تغيير، ${out.summary.modified} معدلة، ${out.summary.added} مضافة، ${out.summary.removed} محذوفة`, en: `Paragraphs: ${out.summary.unchanged} unchanged, ${out.summary.modified} modified, ${out.summary.added} added, ${out.summary.removed} removed` } },
+      { id: 'parse_comments', name: { ar: 'قراءة التعليقات', en: 'Read comments' }, status: out.comments.length ? 'done' : 'failed', scope: { ar: `${out.comments.length} تعليقًا`, en: `${out.comments.length} comment(s)` }, reason: out.comments.length ? null : { ar: 'لم يُتعرف على أي تعليق. هذا لا يعني عدم وجود تعليقات.', en: 'No comments recognised. This does not mean there are none.' } },
+      { id: 'parse_response', name: { ar: 'قراءة خطاب الرد', en: 'Read response letter' }, status: rr ? (out.responses.length ? 'done' : 'partial') : 'skipped', scope: rr ? { ar: `${out.responses.length} ردًا`, en: `${out.responses.length} reply(ies)` } : null, reason: rr ? (out.responses.length ? null : { ar: 'لم يُتعرف على ردود بصيغة «Response:».', en: 'No replies recognised in “Response:” format.' }) : { ar: 'لم تُرفع مسودة خطاب الرد؛ كل التعليقات ستظهر بلا رد.', en: 'No draft response letter uploaded; all comments show as unanswered.' } },
+    ],
+    findings: verified, unverified: rejected.map((x) => ({ id: x.finding.id, key: x.finding.key, title: x.finding.title, problems: x.problems })),
+    requirements: [], guidelineScope: null, coverage: { manuscript: coverage, guidelines: [] }, info: {}, notes: [], contexts,
+    compare: { rows: out.rows, summary: out.summary, versions: { a: { name: eA.name, version: eA.version }, b: { name: eB.name, version: eB.version } }, unmatchedResponses: out.unmatchedResponses },
+    fileVersions: { manuscript: eB.version, original: eA.version, comments: c.version, response: rr?.version ?? null, guidelines: null, template: null },
+  };
+  await db.put('runs', run);
+  const fresh = await getProject(projectId);
+  fresh.runIds.push(run.id);
+  fresh.path = 'compare';
+  await updateProject(fresh);
+  return run;
 }

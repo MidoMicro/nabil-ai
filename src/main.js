@@ -8,8 +8,9 @@ import { describeLimit } from './engine/guidelines.js';
 import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
 import { academicView, settingsView } from './ui/academic-view.js';
 import { contextualCard, translateBanner } from './ui/contextual-view.js';
+import { compareView } from './ui/compare-view.js';
 
-const APP_VERSION = '0.5.2';
+const APP_VERSION = '0.6.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -19,10 +20,10 @@ const PATH_OPTIONS = [
   { id: 'journal', key: 'pathJournal', enabled: true },
   { id: 'both', key: 'pathBoth', enabled: true },
   { id: 'prepare', key: 'pathPrepare', enabled: true },
-  { id: 'compare', key: 'pathCompare', enabled: false, phase: 4 },
+  { id: 'compare', key: 'pathCompare', enabled: true },
   { id: 'package', key: 'pathPackage', enabled: false, phase: 5 },
 ];
-const ROLE_KEY = { manuscript: 'manuscript', guidelines: 'guidelines', template: 'templateV' };
+const ROLE_KEY = { manuscript: 'manuscript', guidelines: 'guidelines', template: 'templateV', comments: 'commentsFile', response: 'responseFile' };
 const ui = { filters: { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }, open: null, runId: null, busy: false, view: 'home' };
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* */ } };
@@ -288,7 +289,7 @@ async function doRun(p, path) {
   ui.busy = true;
   shell(h('div', { class: 'busy' }, h('div', { class: 'spinner' }), h('div', {}, t('running'))));
   try {
-    const run = await svc.runProject(p.id, path);
+    const run = path === 'compare' ? await svc.runCompareProject(p.id) : await svc.runProject(p.id, path);
     ui.runId = run.id;
     toast(t('runDone'), 'ok');
   } catch (e) { toast(getLang() === 'ar' && e.messageAr ? e.messageAr : e.message, 'err'); }
@@ -343,6 +344,10 @@ function projectPanel(p, runs, run) {
       ['p2-template.docx', 'template', ar ? 'المرحلة 2: قالب متعارض' : 'Phase 2: conflicting template'],
       ['ctx-manuscript-en.docx', 'manuscript', ar ? 'التحليل السياقي: مخطوطة رصدية اصطناعية' : 'Contextual analysis: synthetic observational manuscript'],
       ['integrity-manuscript-en.docx', 'manuscript', ar ? 'نزاهة: نصوص مخفية وموجّهة للذكاء الاصطناعي' : 'Integrity: hidden and AI-directed text'],
+      ['p4-original.docx', 'manuscript', ar ? 'المرحلة 4: النسخة الأصلية' : 'Phase 4: original version'],
+      ['p4-revised.docx', 'manuscript', ar ? 'المرحلة 4: النسخة المعدلة' : 'Phase 4: revised version'],
+      ['p4-comments.docx', 'comments', ar ? 'المرحلة 4: تعليقات المحكّمين' : 'Phase 4: reviewer comments'],
+      ['p4-response.docx', 'response', ar ? 'المرحلة 4: مسودة خطاب الرد' : 'Phase 4: draft response letter'],
     ].map(([file, role, label]) => h('button', { class: 'btn btn-sm btn-ghost block', onclick: async () => { await svc.addFile(p.id, role, await svc.fetchSample(file)); toast(label, 'ok'); route(); } }, label)),
   );
 
@@ -357,6 +362,8 @@ function projectPanel(p, runs, run) {
       fileList('manuscript', t('manuscript'), '.docx'),
       fileList('guidelines', t('guidelines'), '.pdf,.docx'),
       fileList('template', t('template'), '.pdf,.docx'),
+      fileList('comments', t('commentsFile'), '.pdf,.docx'),
+      fileList('response', t('responseFile'), '.pdf,.docx'),
       demo,
     ),
     h('div', { class: 'card' },
@@ -378,6 +385,7 @@ function projectPanel(p, runs, run) {
           `${t('manuscriptV')} v${r.fileVersions.manuscript}`,
           r.fileVersions.guidelines && `${t('guidelinesV')} v${r.fileVersions.guidelines}`,
           r.fileVersions.template && `${t('templateV')} v${r.fileVersions.template}`,
+          r.fileVersions.original && `v${r.fileVersions.original} → v${r.fileVersions.manuscript}`,
         ].filter(Boolean).join(' · ')))))),
     (p.prepared || []).length > 0 && h('div', { class: 'card' },
       h('strong', {}, P('history')),
@@ -430,7 +438,7 @@ function resultsView(p, run) {
             const safe = p.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
             await download(blob, `NabilAI-report-${safe ? safe + '-' : ''}${new Date(run.createdAt).toISOString().slice(0, 10)}-${reportLang}.docx`);
           } }, icon('report', 18), t('downloadReport')),
-          h('button', { class: 'btn btn-accent', onclick: () => { ui.mode = 'plan'; ui.prepId = null; window.scrollTo(0, 0); route(); } }, icon('map', 18), P('openPlan')),
+          run.options.path !== 'compare' && h('button', { class: 'btn btn-accent', onclick: () => { ui.mode = 'plan'; ui.prepId = null; window.scrollTo(0, 0); route(); } }, icon('map', 18), P('openPlan')),
         ),
       ),
       h('div', { class: 'chips' }, statusChips, prioChips),
@@ -441,6 +449,7 @@ function resultsView(p, run) {
       run.notes?.length > 0 && h('div', { class: 'alert alert-info' }, run.notes.map((n) => h('div', { class: 'small' }, tx(n)))),
     ),
     contextualCard(p, run, route),
+    compareView(p, run, route, (r) => { ui.runId = r.id; }),
     h('div', { class: 'filters' },
       sel('path', [['all', t('allPaths')], ['review', tx(PATHS.review)], ['journal', tx(PATHS.journal)]]),
       sel('status', [['all', t('allStatuses')], ...Object.entries(STATUS).map(([k, v]) => [k, tx(v)])]),

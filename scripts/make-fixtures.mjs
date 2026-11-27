@@ -296,3 +296,59 @@ console.log('ctx fixture written');
   ]);
   console.log('integrity fixture written');
 }
+
+// ===================== المرحلة 4: مقارنة النسخ والرد على المحكّمين =====================
+{
+  const common = (rev) => [
+    P('SYNTHETIC TEST MANUSCRIPT — NOT REAL DATA', { bold: true }),
+    P('A Synthetic Trial of a Diabetes Education Programme', { heading: HeadingLevel.TITLE }),
+    H('Abstract'),
+    P('Objective: To evaluate a synthetic diabetes education programme.'),
+    H('Introduction'),
+    P('Glycaemic control remains suboptimal in many synthetic populations.'),
+    H('Methods'),
+    P('Participants were recruited from two synthetic clinics.'),
+    P(rev ? 'Outcomes were assessed at 12 weeks by assessors blinded to group allocation.' : 'Outcomes were assessed at 12 weeks.'),
+    H('Results'),
+    P(rev ? 'The programme was associated with a lower HbA1c (Figure 1). Baseline data are in Table 1.' : 'The programme was associated with a lower HbA1c (Figure 1). Adherence over time is shown in Figure 2. Baseline data are in Table 1.'),
+    P('Table 1. Baseline characteristics'),
+    table([['Characteristic', 'Programme', 'Control'], ['Age, years', '54', '55'], ['HbA1c, %', '8.1', '8.2']]),
+    H('Discussion'),
+    P('These synthetic findings require confirmation.'),
+    H('Figure legends'),
+    P('Figure 1. Change in HbA1c by group.'),
+    ...(rev ? [] : [P('Figure 2. Adherence over time.')]),
+    H('References'),
+    P('1. Synthetic A. Placeholder reference. Test J. 2020;1:1-2.'),
+  ];
+  await writeDocx('p4-original.docx', common(false));
+  await writeDocx('p4-revised.docx', common(true));
+  await writeDocx('p4-comments.docx', [
+    P('SYNTHETIC DECISION LETTER — NOT REAL', { bold: true }),
+    P('Editor'),
+    P('Please address all reviewer comments and highlight changes in the revised manuscript.'),
+    P('Reviewer 1'),
+    P('1. The y-axis label of Figure 1 is incorrect; please correct it.'),
+    P('2. Please perform a sensitivity analysis excluding participants with missing follow-up data.'),
+    P('3. The Methods should state whether outcome assessors were blinded.'),
+    P('Reviewer 2'),
+    P('1. Figure 2 is informative; please keep it but increase its resolution.'),
+  ]);
+  await writeDocx('p4-response.docx', [
+    P('Response to Reviewers (synthetic draft)', { bold: true }),
+    P('Editor'),
+    P('Comment 1: Please address all reviewer comments and highlight changes in the revised manuscript.'),
+    P('Response: Thank you. All changes are highlighted in the revised manuscript.'),
+    P('Reviewer 1'),
+    P('Comment 1: The y-axis label of Figure 1 is incorrect; please correct it.'),
+    P('Response: We have corrected the y-axis label of Figure 1.'),
+    P('Comment 2: Please perform a sensitivity analysis excluding participants with missing follow-up data.'),
+    P('Response: We performed the sensitivity analysis and the results were consistent.'),
+    P('Comment 3: The Methods should state whether outcome assessors were blinded.'),
+    P('Response: We have revised the Methods to state that outcome assessors were blinded to group allocation.'),
+    P('Reviewer 2'),
+    P('Comment 1: Figure 2 is informative; please keep it but increase its resolution.'),
+    P('Response: We have increased the resolution of Figure 2.'),
+  ]);
+  console.log('phase 4 fixtures written');
+}
