@@ -6,6 +6,9 @@ import { runAnalysis } from '../engine/run.js';
 import { buildPlan } from '../editor/plan.js';
 import { prepareManuscript } from '../editor/prepare.js';
 import { changesLogBuffer } from '../report/changes-log.js';
+import { readDocx } from '../readers/docx.js';
+import { buildPacket, runContextual, sectionNames } from '../ai/contextual.js';
+import { verifyAll } from '../engine/verify.js';
 
 let pdfjsPromise = null;
 async function getPdfjs() {
@@ -191,4 +194,66 @@ export async function fileBlob(fileId) {
 export async function manuscriptBlob(p, version) {
   const e = p.files.manuscript.find((f) => f.version === version);
   return e ? fileBlob(e.fileId) : null;
+}
+
+// ===================== التحليل السياقي بالذكاء الاصطناعي =====================
+
+async function manuscriptMapFor(p, run) {
+  const mEntry = p.files.manuscript.find((f) => f.version === run.fileVersions.manuscript);
+  const mData = await db.get('files', mEntry.fileId);
+  return readDocx(mData.data, { fileName: mEntry.name, version: mEntry.version });
+}
+
+/** ملخص ما سيُرسل قبل الموافقة (لا يرسل شيئًا). */
+export async function contextualPreview(projectId, runId) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  const map = await manuscriptMapFor(p, run);
+  const { units, chars, coverage } = buildPacket(map);
+  return { units: units.length, chars, coverage, fileName: map.fileName, version: map.version };
+}
+
+/**
+ * يشغّل التحليل السياقي على نفس إصدار المخطوطة المرتبط بالتشغيل، ويضيف الملاحظات الموثقة فقط إلى التشغيل.
+ * أي تشغيل سابق للتحليل السياقي على نفس التشغيل يُستبدل.
+ */
+export async function runContextualFor(projectId, runId, { provider, lang, demo }) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  const map = await manuscriptMapFor(p, run);
+  const base = run.findings.filter((f) => f.method !== 'contextual');
+  const checks = run.checks.filter((c) => c.id !== 'contextual');
+  const name = { ar: 'التحليل السياقي بالذكاء الاصطناعي', en: 'Contextual AI analysis' };
+  const startedAt = new Date().toISOString();
+  try {
+    const r = await runContextual({ map, provider, articleType: p.articleType, lang, existing: base });
+    const { verified, rejected: badEv } = verifyAll(r.findings, { manuscript: map });
+    const cov = r.packet.coverage;
+    const scope = {
+      ar: `أُرسل ${cov.sent} من ${cov.total} موضعًا (${r.packet.chars} حرفًا) من الإصدار ${map.version}. الأقسام: ${sectionNames(cov.sentSections, 'ar') || '—'}. مستبعد عمدًا: ${sectionNames(cov.excludedSections, 'ar') || '—'}.${cov.truncated ? ` لم يُرسل لضيق الحجم: ${cov.omitted.length} موضعًا من ${sectionNames(cov.omittedSections, 'ar')}.` : ''}`,
+      en: `Sent ${cov.sent} of ${cov.total} locations (${r.packet.chars} chars) from version ${map.version}. Sections: ${sectionNames(cov.sentSections, 'en') || '—'}. Excluded by design: ${sectionNames(cov.excludedSections, 'en') || '—'}.${cov.truncated ? ` Not sent (size limit): ${cov.omitted.length} location(s) in ${sectionNames(cov.omittedSections, 'en')}.` : ''}`,
+    };
+    checks.push({ id: 'contextual', name, status: cov.truncated ? 'partial' : 'done', scope,
+      reason: demo ? { ar: 'معاينة تجريبية: قاعدة محلية واحدة، بدون ذكاء اصطناعي.', en: 'Demo preview: a single local rule, no AI.' } : (cov.truncated ? { ar: 'جزء من المخطوطة لم يُحلَّل؛ غياب ملاحظة فيه لا يعني سلامته.', en: 'Part of the manuscript was not analysed; no finding there does not mean it is fine.' } : null) });
+    run.findings = [...base, ...verified];
+    run.checks = checks;
+    run.contextual = {
+      at: startedAt, demo: !!demo, model: r.model, promptVersion: r.promptVersion, attempts: r.attempts, usage: r.usage,
+      fileName: map.fileName, version: map.version, coverage: cov, chars: r.packet.chars,
+      accepted: verified.length,
+      rejected: [...r.rejected, ...badEv.map((x) => ({ title: x.finding.title?.en || '—', reasons: x.problems }))],
+    };
+    run.contexts = run.contexts || {};
+    for (const f of verified) for (const e of f.evidence) run.contexts[`manuscript:${e.unitId}`] = map.units[e.unitId].text;
+    if (!demo) run.model = r.model;
+  } catch (e) {
+    checks.push({ id: 'contextual', name, status: 'failed', reason: { ar: `تعذر التحليل السياقي (${e.code || e.message}). هذا لا يعني أن المخطوطة سليمة.`, en: `Contextual analysis failed (${e.code || e.message}). This does not mean the manuscript is fine.` } });
+    run.checks = checks;
+    run.findings = base;
+    run.contextual = { at: startedAt, demo: !!demo, failed: e.code || e.message };
+    await db.put('runs', run);
+    throw e;
+  }
+  await db.put('runs', run);
+  return run;
 }

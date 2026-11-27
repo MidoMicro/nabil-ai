@@ -1,0 +1,113 @@
+// بطاقة «التحليل السياقي بالذكاء الاصطناعي» في صفحة النتائج.
+// لا يُرسل شيء قبل أن يرى المستخدم ما سيُرسل ويوافق. الوضع التجريبي لا يرسل شيئًا ويُوسم «معاينة تجريبية».
+import { h, toast } from './dom.js';
+import { getLang, fmtDate } from './i18n.js';
+import { icon } from './icons.js';
+import * as svc from './service.js';
+import { getSettings, isConnected, ensureConsent, errorText } from './academic-view.js';
+import { demoContextProvider, proxyContextProvider, CONTEXT_PROMPT_VERSION, sectionNames } from '../ai/contextual.js';
+
+const S = {
+  ar: {
+    title: 'التحليل السياقي بالذكاء الاصطناعي',
+    sub: 'يقرأ الملخص والطرق والنتائج والجداول والخاتمة معًا: اتساق الأرقام والعينة، توافق الهدف والتصميم والاستنتاج، السببية والتعميم، ادعاءات تحتاج مرجعًا، ونقص الوصف المنهجي. كل ملاحظة تمر بتحقق برمجي من موضعها ومقتطفها قبل العرض.',
+    demo: 'معاينة تجريبية — بدون ذكاء اصطناعي (قاعدة محلية واحدة: عدد المشاركين بين الملخص والنص)', live: 'سيُستخدم Claude عبر خادمك الوسيط',
+    run: 'تشغيل التحليل السياقي', rerun: 'إعادة التحليل السياقي', running: 'جارٍ التحليل السياقي… قد يستغرق دقيقة.',
+    notRun: 'لم يُشغَّل بعد على هذا التشغيل.', lastRun: 'آخر تحليل: {d} — النموذج: {m} — إصدار التعليمات: {v}',
+    accepted: 'ملاحظات موثقة أُضيفت: {n}', rejectedN: 'ملاحظات حُجبت لفشل التحقق: {n}', showRejected: 'لماذا حُجبت؟',
+    failed: 'تعذر آخر تحليل: {e}. هذا لا يعني أن المخطوطة سليمة.',
+    confirmTitle: 'ما الذي سيُرسل؟', confirmFile: 'الملف: {f} (الإصدار {v})',
+    confirmUnits: '{n} موضعًا (فقرات وخلايا جداول) — نحو {c} حرف', confirmSections: 'الأقسام المرسلة: {s}',
+    confirmExcluded: 'لا تُرسل أبدًا: المراجع، الإقرارات، الشكر، التمويل، الكلمات المفتاحية.',
+    confirmTrunc: 'المخطوطة أطول من الحد؛ {n} موضعًا لن تُرسل ({s}). سيظهر هذا القيد في النتائج والتقرير.',
+    confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادمك الوسيط وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
+    send: 'أرسل وحلّل', cancel: 'إلغاء', reasons: 'الأسباب',
+    rs: { unit_not_sent: 'موضع لم يُرسل', quote_not_found: 'المقتطف غير موجود حرفيًا', bad_quote: 'مقتطف غير صالح', not_enough_evidence: 'أدلة غير كافية', number_not_in_evidence: 'رقم غير موجود في الأدلة', bad_status: 'حالة غير مسموحة', bad_category: 'فئة غير معروفة', no_fact: 'بلا واقعة', no_title: 'بلا عنوان', duplicate_of: 'مكررة مع ملاحظة برمجية', duplicate: 'مكررة' },
+  },
+  en: {
+    title: 'Contextual AI analysis',
+    sub: 'Reads the abstract, methods, results, tables and conclusion together: numeric/sample consistency, aim–design–conclusion alignment, causality and generalisation, claims needing a citation, and methods gaps. Every finding is programmatically verified against its location and excerpt before display.',
+    demo: 'Demo preview — no AI (one local rule: participant count, abstract vs text)', live: 'Claude will be used via your proxy',
+    run: 'Run contextual analysis', rerun: 'Re-run contextual analysis', running: 'Running contextual analysis… this may take a minute.',
+    notRun: 'Not run yet for this run.', lastRun: 'Last analysis: {d} — model: {m} — prompt version: {v}',
+    accepted: 'Verified findings added: {n}', rejectedN: 'Findings withheld (verification failed): {n}', showRejected: 'Why withheld?',
+    failed: 'Last analysis failed: {e}. This does not mean the manuscript is fine.',
+    confirmTitle: 'What will be sent?', confirmFile: 'File: {f} (version {v})',
+    confirmUnits: '{n} locations (paragraphs and table cells) — about {c} characters', confirmSections: 'Sections sent: {s}',
+    confirmExcluded: 'Never sent: references, declarations, acknowledgements, funding, keywords.',
+    confirmTrunc: 'The manuscript exceeds the limit; {n} location(s) will not be sent ({s}). This limit will appear in the results and report.',
+    confirmPolicy: 'Text is sent to the Claude API (Anthropic) via your proxy; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
+    send: 'Send and analyse', cancel: 'Cancel', reasons: 'Reasons',
+    rs: { unit_not_sent: 'location not sent', quote_not_found: 'excerpt not found verbatim', bad_quote: 'invalid excerpt', not_enough_evidence: 'not enough evidence', number_not_in_evidence: 'number not in evidence', bad_status: 'status not allowed', bad_category: 'unknown category', no_fact: 'no fact', no_title: 'no title', duplicate_of: 'duplicates a programmatic finding', duplicate: 'duplicate' },
+  },
+};
+const C = (k, v) => { let s = S[getLang()][k] ?? S.ar[k]; if (v && typeof s === 'string') for (const [a, b] of Object.entries(v)) s = s.replaceAll(`{${a}}`, String(b)); return s; };
+const reasonText = (r) => { const [k, x] = r.split(':'); const rs = C('rs'); return rs[k] ? `${rs[k]}${x ? ` (${x})` : ''}` : r; };
+
+function confirmSend(prev) {
+  return new Promise((resolve) => {
+    const close = (v) => { ov.remove(); resolve(v); };
+    const cov = prev.coverage;
+    const ov = h('div', { class: 'guide-overlay show', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'guide consent' },
+        h('h2', {}, icon('shield', 22), ' ', C('confirmTitle')),
+        h('ul', { class: 'small' },
+          h('li', { dir: 'auto' }, C('confirmFile', { f: prev.fileName, v: prev.version })),
+          h('li', {}, C('confirmUnits', { n: prev.units, c: prev.chars })),
+          h('li', {}, C('confirmSections', { s: sectionNames(cov.sentSections, getLang()) })),
+          h('li', {}, C('confirmExcluded')),
+          cov.truncated && h('li', { class: 'strong' }, C('confirmTrunc', { n: cov.omitted.length, s: sectionNames(cov.omittedSections, getLang()) })),
+        ),
+        h('p', { class: 'muted small' }, C('confirmPolicy')),
+        h('div', { class: 'guide-actions' }, h('button', { class: 'btn btn-primary', onclick: () => close(true) }, C('send')), h('button', { class: 'btn', onclick: () => close(false) }, C('cancel'))),
+      ));
+    document.body.appendChild(ov);
+  });
+}
+
+const busy = { on: false };
+
+export function contextualCard(p, run, rerender) {
+  if (!['review', 'both'].includes(run.options.path)) return null;
+  const live = isConnected();
+  const ctx = run.contextual;
+  const go = async () => {
+    if (busy.on) return;
+    let demo = !live;
+    if (live) {
+      const prev = await svc.contextualPreview(p.id, run.id);
+      if (!(await confirmSend(prev))) return;
+      if (!(await ensureConsent())) return;
+    }
+    busy.on = true; rerender();
+    try {
+      const s = getSettings();
+      const provider = live ? proxyContextProvider({ url: s.proxyUrl, accessCode: s.accessCode }) : demoContextProvider;
+      const r = await svc.runContextualFor(p.id, run.id, { provider, lang: p.reportLang || getLang(), demo });
+      toast(C('accepted', { n: r.contextual.accepted }), 'ok');
+    } catch (e) { toast(errorText(e), 'err'); }
+    busy.on = false; rerender();
+  };
+  return h('div', { class: 'card ctx-card' },
+    h('div', { class: 'row between wrap' },
+      h('div', {},
+        h('h3', {}, icon('sparkle', 18), ' ', C('title')),
+        h('div', { class: `badge ${live ? 'badge-safe' : 'badge-dev'}` }, live ? C('live') : C('demo')),
+      ),
+      h('button', { class: 'btn btn-accent', disabled: busy.on, onclick: go }, icon('play', 16), ctx && !ctx.failed ? C('rerun') : C('run')),
+    ),
+    h('p', { class: 'muted small' }, C('sub')),
+    busy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, C('running'))),
+    !ctx && !busy.on && h('div', { class: 'small muted' }, C('notRun')),
+    ctx?.failed && h('div', { class: 'alert alert-err small' }, C('failed', { e: ctx.failed })),
+    ctx && !ctx.failed && h('div', { class: 'small' },
+      ctx.demo && h('div', { class: 'alert alert-dev small' }, C('demo')),
+      h('div', { class: 'muted' }, C('lastRun', { d: fmtDate(ctx.at), m: ctx.model || '—', v: ctx.promptVersion || CONTEXT_PROMPT_VERSION })),
+      h('div', {}, C('accepted', { n: ctx.accepted })),
+      ctx.rejected?.length > 0 && h('details', {},
+        h('summary', {}, `${C('rejectedN', { n: ctx.rejected.length })} — ${C('showRejected')}`),
+        h('ul', {}, ctx.rejected.map((r) => h('li', { dir: 'auto' }, `${r.title}: ${r.reasons.map(reasonText).join('، ')}`))),
+      ),
+    ),
+  );
+}

@@ -294,3 +294,9 @@ details[open].card summary::before { transform: rotate(90deg); }
 .ac-accept { display: inline-flex; align-items: center; gap: .3rem; font-weight: 600; white-space: nowrap; }
 .consent { max-width: 620px; }
 @media (max-width: 800px) { .ac-row { grid-template-columns: 1fr; } }
+/* التحليل السياقي */
+.ctx-card h3 { margin: 0 0 .3rem; display: flex; align-items: center; gap: .35rem; }
+.ctx-card details { margin-top: .4rem; }
+.ctx-card ul { margin: .3rem 0; padding-inline-start: 1.2rem; }
+.chip-ai { background: var(--violet-bg); color: var(--violet); border-color: #d9cff2; display: inline-flex; align-items: center; gap: .2rem; }
+.spinner.sm { width: 18px; height: 18px; border-width: 3px; }

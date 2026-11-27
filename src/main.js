@@ -7,8 +7,9 @@ import { STATUS, PRIORITY, FOLLOW, PATHS, METHOD, ARTICLE_TYPES, ENGINE_VERSION 
 import { describeLimit } from './engine/guidelines.js';
 import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
 import { academicView, settingsView } from './ui/academic-view.js';
+import { contextualCard } from './ui/contextual-view.js';
 
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.5.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -340,6 +341,7 @@ function projectPanel(p, runs, run) {
       ['p2-manuscript-original.docx', 'manuscript', ar ? 'المرحلة 2: بحث أصلي' : 'Phase 2: original article'],
       ['p2-guidelines.pdf', 'guidelines', ar ? 'المرحلة 2: دليل بشروط حسب النوع' : 'Phase 2: type-specific guidelines'],
       ['p2-template.docx', 'template', ar ? 'المرحلة 2: قالب متعارض' : 'Phase 2: conflicting template'],
+      ['ctx-manuscript-en.docx', 'manuscript', ar ? 'التحليل السياقي: مخطوطة رصدية اصطناعية' : 'Contextual analysis: synthetic observational manuscript'],
     ].map(([file, role, label]) => h('button', { class: 'btn btn-sm btn-ghost block', onclick: async () => { await svc.addFile(p.id, role, await svc.fetchSample(file)); toast(label, 'ok'); route(); } }, label)),
   );
 
@@ -436,6 +438,7 @@ function resultsView(p, run) {
         h('div', { class: 'small' }, t('incompleteNote'))),
       run.notes?.length > 0 && h('div', { class: 'alert alert-info' }, run.notes.map((n) => h('div', { class: 'small' }, tx(n)))),
     ),
+    contextualCard(p, run, route),
     h('div', { class: 'filters' },
       sel('path', [['all', t('allPaths')], ['review', tx(PATHS.review)], ['journal', tx(PATHS.journal)]]),
       sel('status', [['all', t('allStatuses')], ...Object.entries(STATUS).map(([k, v]) => [k, tx(v)])]),
@@ -459,6 +462,7 @@ function findingCard(p, run, f, follow) {
       h('span', { class: 'row gap wrap' },
         h('span', { class: `chip st-${f.status}` }, tx(STATUS[f.status])),
         !['compliant', 'not_applicable'].includes(f.status) && h('span', { class: `chip pr-${f.priority}` }, tx(PRIORITY[f.priority])),
+        f.method === 'contextual' && h('span', { class: 'chip chip-ai' }, icon('sparkle', 12), tx(METHOD.contextual)),
         h('span', { class: 'muted small' }, `${f.id} · ${tx(PATHS[f.path])} · ${tx(f.category)}`),
       ),
       h('span', { class: 'ftitle' }, tx(f.title)),

@@ -1,0 +1,217 @@
+// التحليل السياقي بالذكاء الاصطناعي داخل مسار المراجعة (القسمان 5 و11 من المواصفات).
+// 1) نبني «حزمة» صغيرة من المخطوطة بمعرفات المواضع نفسها (P12، T1.R2.C3) ونسجل ما لم يُرسل.
+// 2) المزود يرجع ملاحظات منظمة تذكر معرفات المواضع ومقتطفات حرفية.
+// 3) تحقق برمجي صارم قبل العرض: المعرف أُرسل فعلًا، المقتطف حرفي، الأرقام المذكورة موجودة في الأدلة،
+//    الحالة من القائمة المسموحة فقط (لا «مطابق» من النموذج). ما يفشل يُحجب ويُسجَّل سببه.
+import { normalizeSpace, normalizeDigits } from '../core/text.js';
+import { makeFinding } from '../engine/model.js';
+import { SECTION_TITLES } from '../readers/sections.js';
+
+/** أسماء الأقسام للعرض. */
+export const sectionNames = (keys, lang) => keys.map((k) => SECTION_TITLES[k]?.[lang] || k).join(lang === 'ar' ? '، ' : ', ');
+
+export const CONTEXT_PROMPT_VERSION = 'contextual-review-1.0';
+export const SCHEMA_VERSION = 'ctx-findings-1';
+export const MAX_PACKET_CHARS = 30000;
+export const MAX_QUOTE = 400;
+
+/** فئات التحليل السياقي المسموحة. */
+export const CTX_CATEGORIES = {
+  consistency: { ar: 'اتساق الأرقام والعينة', en: 'Numeric and sample consistency', minEvidence: 2 },
+  alignment: { ar: 'توافق الهدف والتصميم والاستنتاج', en: 'Aim–design–conclusion alignment', minEvidence: 2 },
+  causal: { ar: 'لغة سببية غير مدعومة', en: 'Unsupported causal language', minEvidence: 1 },
+  generalization: { ar: 'تعميم خارج سياق الدراسة', en: 'Over-generalisation', minEvidence: 1 },
+  citation_needed: { ar: 'ادعاء قد يحتاج مرجعًا', en: 'Claim may need a citation', minEvidence: 1 },
+  methods_gap: { ar: 'نقص في الوصف المنهجي', en: 'Methods reporting gap', minEvidence: 1 },
+  clarity: { ar: 'وضوح ودقة الصياغة', en: 'Clarity and precision', minEvidence: 1 },
+};
+const ALLOWED_STATUS = new Set(['needs_verification', 'needs_author_data', 'recommendation']);
+const ALLOWED_PRIORITY = new Set(['high', 'medium', 'low']);
+
+// ترتيب أولوية الأقسام عند ضيق الحجم: الملخص والخاتمة والنتائج والجداول أولًا.
+const SECTION_PRIORITY = ['front', 'abstract', 'conclusion', 'results', 'methods', 'introduction', 'discussion', 'body'];
+const EXCLUDED = new Set(['references', 'acknowledgements', 'funding', 'conflicts', 'declarations', 'keywords', 'figure_legends']);
+
+/**
+ * يبني الحزمة المرسلة. كل وحدة تحمل معرفها وقسمها ونصها كما هو.
+ * @returns {{ units: {id,section,kind,text,table?}[], chars, coverage: {sent, omitted, excludedSections, truncated} }}
+ */
+export function buildPacket(map, { maxChars = MAX_PACKET_CHARS } = {}) {
+  const all = Object.values(map.units).filter((u) => u.text && u.text.trim());
+  const candidates = all.filter((u) => !EXCLUDED.has(u.section));
+  const rank = (s) => { const i = SECTION_PRIORITY.indexOf(s); return i < 0 ? SECTION_PRIORITY.length : i; };
+  const order = new Map(all.map((u, i) => [u.id, i]));
+  const sorted = candidates.slice().sort((a, b) => rank(a.section) - rank(b.section) || order.get(a.id) - order.get(b.id));
+  const chosen = new Set();
+  let chars = 0;
+  const omitted = [];
+  for (const u of sorted) {
+    const len = u.text.length + u.id.length + 20;
+    if (chars + len > maxChars) { omitted.push(u.id); continue; }
+    chosen.add(u.id); chars += len;
+  }
+  const units = all.filter((u) => chosen.has(u.id)).map((u) => ({ id: u.id, section: u.section, kind: u.kind, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) }));
+  const excludedSections = [...new Set(all.filter((u) => EXCLUDED.has(u.section)).map((u) => u.section))];
+  const omittedSections = [...new Set(omitted.map((id) => map.units[id].section))];
+  return {
+    units, chars,
+    coverage: {
+      sent: units.length, total: all.length, omitted, omittedSections, excludedSections,
+      truncated: omitted.length > 0,
+      sentSections: [...new Set(units.map((u) => u.section))],
+      tables: [...new Set(units.filter((u) => u.table).map((u) => u.table))],
+    },
+  };
+}
+
+const NUM_RE = /\d+(?:[.,]\d+)*/g;
+const numsOf = (s) => (normalizeDigits(s || '').match(NUM_RE) || []).map((x) => x.replace(/,(?=\d{3}\b)/g, ''));
+
+/** أرقام النص الوصفي يجب أن تأتي من الأدلة؛ نستثني الأعداد الصغيرة الصحيحة (رقم جدول، عدد قيم). */
+function unsupportedNumbers(textBlob, evidenceText) {
+  const have = new Set(numsOf(evidenceText));
+  return [...new Set(numsOf(textBlob))].filter((n) => !have.has(n) && !(/^\d+$/.test(n) && Number(n) <= 20));
+}
+
+const str = (x, max = 1200) => (typeof x === 'string' ? x.trim().slice(0, max) : '');
+
+/**
+ * يتحقق من مخرجات النموذج ويحوّل المقبول إلى ملاحظات بالشكل الموحد.
+ * @param raw مخرجات المزود { findings: [...] }
+ * @param map خريطة أدلة المخطوطة (نفس الإصدار المفحوص)
+ * @param packet الحزمة المرسلة فعلًا
+ * @returns {{ findings, rejected: {title, reasons}[] }}
+ */
+export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [] } = {}) {
+  const sent = new Set(packet.units.map((u) => u.id));
+  const items = Array.isArray(raw?.findings) ? raw.findings.slice(0, 40) : [];
+  const findings = [];
+  const rejected = [];
+  const seen = new Set();
+  let n = 0;
+  for (const it of items) {
+    const reasons = [];
+    const title = str(it?.title, 200);
+    const cat = CTX_CATEGORIES[it?.category] ? it.category : null;
+    if (!cat) reasons.push('bad_category');
+    if (!title) reasons.push('no_title');
+    const fact = str(it?.fact); const assessment = str(it?.assessment); const action = str(it?.action); const authorData = str(it?.authorData, 600);
+    if (!fact) reasons.push('no_fact');
+    const status = ALLOWED_STATUS.has(it?.status) ? it.status : null;
+    if (!status) reasons.push('bad_status');
+    const priority = ALLOWED_PRIORITY.has(it?.priority) ? it.priority : 'medium';
+
+    const ev = [];
+    for (const e of Array.isArray(it?.evidence) ? it.evidence.slice(0, 6) : []) {
+      const id = typeof e?.id === 'string' ? e.id.trim() : '';
+      const quote = str(e?.quote, MAX_QUOTE + 1);
+      if (!sent.has(id)) { reasons.push(`unit_not_sent:${id || '?'}`); continue; }
+      const u = map.units[id];
+      if (!quote || quote.length > MAX_QUOTE) { reasons.push(`bad_quote:${id}`); continue; }
+      const nu = normalizeSpace(u.text); const nq = normalizeSpace(quote);
+      if (!nu.includes(nq)) { reasons.push(`quote_not_found:${id}`); continue; }
+      ev.push({ role: 'manuscript', fileName: map.fileName, version: map.version, unitId: id, label: u.label, excerpt: u.text.includes(quote) ? quote : nq });
+    }
+    const distinct = new Set(ev.map((e) => e.unitId));
+    if (cat && distinct.size < CTX_CATEGORIES[cat].minEvidence) reasons.push('not_enough_evidence');
+    // لا أرقام مختلقة: كل رقم في الواقعة يجب أن يظهر في نصوص الأدلة
+    const evText = ev.map((e) => map.units[e.unitId].text).join(' \n ');
+    const extra = unsupportedNumbers(`${fact} ${title}`, evText);
+    if (extra.length) reasons.push(`number_not_in_evidence:${extra.join(',')}`);
+    // تكرار مع ملاحظة برمجية على نفس المواضع
+    const units = [...distinct].sort();
+    const dupOf = existing.find((f) => f.method !== 'contextual' && f.evidence.length && f.evidence.every((e) => units.includes(e.unitId))
+      && ((cat === 'consistency' && /^review:ratio/.test(f.key)) || (cat === 'causal' && /^review:causal/.test(f.key))));
+    if (dupOf) reasons.push(`duplicate_of:${dupOf.id}`);
+    const key = `review:ctx:${cat}:${units.join('+')}`;
+    if (seen.has(key)) reasons.push('duplicate');
+
+    if (reasons.length) { rejected.push({ title: title || '—', category: cat, reasons: [...new Set(reasons)] }); continue; }
+    seen.add(key);
+    n++;
+    const t = (s) => (s ? { ar: s, en: s, lang } : null);
+    findings.push(makeFinding({
+      id: `C${String(n).padStart(3, '0')}`,
+      key, path: 'review', category: { ar: CTX_CATEGORIES[cat].ar, en: CTX_CATEGORIES[cat].en },
+      priority, status, method: 'contextual',
+      statusReason: status === 'needs_author_data'
+        ? { ar: 'الحسم يحتاج بيانات أو قرارًا من المؤلف؛ النموذج لا يحدد القيمة الصحيحة.', en: 'Resolving this needs author data or a decision; the model does not determine the correct value.' }
+        : status === 'needs_verification'
+          ? { ar: 'ملاحظة من تحليل سياقي بالذكاء الاصطناعي؛ تحقق منها قبل الاعتماد.', en: 'Contextual AI observation; verify before acting.' }
+          : null,
+      title: t(title), fact: t(fact), assessment: t(assessment), action: t(action), authorData: t(authorData),
+      evidence: ev,
+    }));
+  }
+  return { findings, rejected };
+}
+
+// ===== المزودون =====
+
+/**
+ * مزود «معاينة تجريبية» بدون ذكاء اصطناعي: قاعدة محلية واحدة (عدد المشاركين في الملخص مقابل الطرق/النتائج)
+ * لعرض المسار واختباره فقط. تمر نتائجه بنفس التحقق البرمجي.
+ */
+const SAMPLE_RE = /(\d{1,3}(?:,\d{3})+|\d+)\s+(?:synthetic\s+|eligible\s+|consecutive\s+)?(participants|patients|adults|children|subjects|women|men|individuals|respondents)\b|(\d[\d,٬]*|[٠-٩][٠-٩٬]*)\s+(مشاركًا|مشارك|مريضًا|مريض|شخصًا)/gi;
+export async function demoContextProvider({ units }) {
+  await new Promise((r) => setTimeout(r, 200));
+  const hits = [];
+  for (const u of units) {
+    if (u.kind !== 'para') continue;
+    for (const m of u.text.matchAll(SAMPLE_RE)) hits.push({ u, quote: m[0], n: normalizeDigits(m[1] || m[3]).replace(/[,]/g, '') });
+  }
+  const abs = hits.filter((x) => x.u.section === 'abstract');
+  const body = hits.filter((x) => ['methods', 'results'].includes(x.u.section));
+  const findings = [];
+  for (const a of abs) {
+    const b = body.find((x) => x.n !== a.n);
+    if (b && !body.some((x) => x.n === a.n)) {
+      findings.push({
+        category: 'consistency', status: 'needs_author_data', priority: 'high',
+        title: 'Sample size differs between abstract and main text',
+        fact: `The abstract reports "${a.quote}" while the ${b.u.section} section reports "${b.quote}".`,
+        assessment: 'The two values may describe different stages (enrolled vs analysed); this needs confirmation.',
+        action: 'Confirm which number is correct for each stage and use it consistently, or explain the difference.',
+        authorData: 'How many participants were enrolled, randomised and analysed?',
+        evidence: [{ id: a.u.id, quote: a.quote }, { id: b.u.id, quote: b.quote }],
+      });
+      break;
+    }
+  }
+  return { model: 'demo-local-rules', promptVersion: 'demo', findings };
+}
+
+export function proxyContextProvider({ url, accessCode }) {
+  return async ({ units, articleType, lang }) => {
+    let res;
+    try {
+      res = await fetch(`${url.replace(/\/+$/, '')}/v1/contextual-review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode },
+        body: JSON.stringify({ units: units.map((u) => ({ id: u.id, section: u.section, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) })), articleType, lang }),
+      });
+    } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.detail ? `${data.error}: ${data.detail}` : data.error || `http_${res.status}`), { code: data.error || `http_${res.status}`, detail: data.detail || null });
+    return data;
+  };
+}
+
+/**
+ * تشغيل كامل مع إعادة محاولة محدودة عند رد غير صالح. لا يعيد ملاحظة لم تمر بالتحقق.
+ */
+export async function runContextual({ map, provider, articleType, lang = 'ar', existing = [], maxAttempts = 2, maxChars }) {
+  const packet = buildPacket(map, { maxChars });
+  if (!packet.units.length) return { packet, findings: [], rejected: [], model: null, promptVersion: null, attempts: 0 };
+  let out; let attempts = 0; let lastErr;
+  while (attempts < maxAttempts) {
+    attempts++;
+    try { out = await provider({ units: packet.units, articleType, lang }); break; } catch (e) {
+      lastErr = e;
+      if (e.code !== 'model_output_invalid') throw e;
+    }
+  }
+  if (!out) throw lastErr;
+  const { findings, rejected } = verifyContextual(out, map, packet, { lang, existing });
+  return { packet, findings, rejected, model: out.model || null, promptVersion: out.promptVersion || null, usage: out.usage || null, attempts };
+}
