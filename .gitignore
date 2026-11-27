@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-artifact/
+scratch/
+*.log
+.DS_Store
+private/
