@@ -42,6 +42,25 @@ export function headingNumber(text) {
   return m[1].split('.').map(Number);
 }
 
+/**
+ * عنوان مرقّم بلا نمط عنوان في Word، مثل «3.1. Reservoir Spillover» في قالب MDPI.
+ * بدونه يُحسب المتن كله امتدادًا للمقدمة ويصير موضع الدليل مضللًا (قياس ANDV).
+ * الشروط متحفظة عمدًا كي لا تُحسب فقرة تبدأ برقم عنوانًا:
+ * نص قصير، بلا نقطة ختامية، كلماته قليلة، وليس عنصر قائمة مرقّمة تلقائيًا في Word.
+ */
+export function looksLikeNumberedHeading(text, { numbered = false } = {}) {
+  const raw = String(text || '').trim();
+  if (numbered) return false;                 // ترقيم Word التلقائي: عنصر قائمة لا عنوان
+  if (!headingNumber(raw)) return false;
+  if (raw.length > 90) return false;
+  const rest = cleanHeadingText(raw);
+  if (!rest || rest.length < 3) return false;
+  if (/[.!?؟]$/.test(rest)) return false;     // جملة تامة
+  if (rest.split(/\s+/).length > 12) return false;
+  if (/[.!?؟][)\]]?\s/.test(rest)) return false; // أكثر من جملة
+  return true;
+}
+
 export function isAbstractSub(text) {
   return ABSTRACT_SUB.test(cleanHeadingText(text));
 }
@@ -71,4 +90,5 @@ export const SECTION_TITLES = {
   figure_legends: { ar: 'تسميات الأشكال', en: 'Figure legends' },
   tables: { ar: 'الجداول', en: 'Tables' },
   front: { ar: 'بداية المستند', en: 'Front matter' },
+  body: { ar: 'متن المقال', en: 'Body' },
 };

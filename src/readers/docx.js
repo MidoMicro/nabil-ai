@@ -1,7 +1,7 @@
 // قارئ DOCX: يبني «خريطة أدلة» بمعرفات ثابتة لكل فقرة وجدول وخلية، مع تسجيل ما لا يدعمه القارئ.
 import { DOMParser } from '@xmldom/xmldom';
 import { openDocxSafely } from './guard.js';
-import { classifyHeading, isAbstractSub, inlineLead, headingNumber, SECTION_TITLES } from './sections.js';
+import { classifyHeading, isAbstractSub, inlineLead, headingNumber, looksLikeNumberedHeading, SECTION_TITLES } from './sections.js';
 import { normalizeSpace } from '../core/text.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -197,7 +197,8 @@ export async function readDocx(buf, { fileName = 'manuscript.docx', version = 1 
     if (info.text) {
       const introAfterAbstract = section === 'abstract' && /^(introduction|background|المقدمة|الخلفية)/i.test(info.text)
         && (abstractSubs.some((s) => /result|conclu|النتائج|الخاتمة|الاستنتاج/i.test(s)));
-      if (section === 'abstract' && !headingByStyle && !introAfterAbstract && isAbstractSub(info.text) && info.text.length <= 40) {
+      // عناوين الملخص المنظم (Background/Results…) لا تحمل ترقيمًا؛ «1. Introduction» عنوان قسم لا عنوان داخل الملخص.
+      if (section === 'abstract' && !headingByStyle && !introAfterAbstract && !headingNumber(info.text) && isAbstractSub(info.text) && info.text.length <= 40) {
         abstractSubs.push(info.text);
         sub = info.text.replace(/[:：]\s*$/, '');
         isHeading = true;
@@ -207,7 +208,7 @@ export async function readDocx(buf, { fileName = 'manuscript.docx', version = 1 
         sub = null;
         sectionNum = headingNumber(info.text);
         isHeading = true;
-      } else if (headingByStyle && info.text.length <= 120) {
+      } else if ((headingByStyle && info.text.length <= 120) || looksLikeNumberedHeading(info.text, info)) {
         // عنوان غير معروف. الترقيم الهرمي يحدد المستوى: «2.4» بعد «1.1» عنوان شقيق لا فرعي،
         // وإلا ظهر موضع الدليل مضللًا مثل «1.1 Methods › 2.4 Adaptive Immunity».
         const num = headingNumber(info.text);

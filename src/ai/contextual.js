@@ -130,6 +130,28 @@ function unsupportedNumbers(textBlob, evidenceText) {
   return [...new Set(numsOf(textBlob))].filter((n) => !have.has(n) && !(/^\d+$/.test(n) && Number(n) <= 20));
 }
 
+/**
+ * يبحث عن رقم ورد في وصف الملاحظة داخل المواضع المرسلة في الدفعة.
+ * الغرض: النموذج قد يذكر رقمًا صحيحًا موجودًا في موضع أُرسل له لكنه لم يدرجه ضمن الأدلة.
+ * رفض الملاحظة كلها يُضيع ملاحظات صحيحة (قياس 0.11.0: حُجبت ملاحظة اتساق حقيقية بهذا السبب)،
+ * وقبولها بلا موضع يخالف قاعدة ربط كل ملاحظة بموضع. الحل: نضيف الموضع الحامل للرقم إلى الأدلة.
+ * @returns {{id, excerpt}|null}
+ */
+export function locateNumber(num, packetUnits, map) {
+  for (const pu of packetUnits) {
+    const u = map.units[pu.id];
+    if (!u?.text) continue;
+    const hay = normalizeDigits(u.text);
+    const i = hay.indexOf(num);
+    if (i < 0) continue;
+    if (!numsOf(u.text).includes(num)) continue; // جزء من رقم أطول
+    const from = Math.max(0, i - 90);
+    const to = Math.min(u.text.length, i + num.length + 90);
+    return { id: pu.id, excerpt: u.text.slice(from, to) };
+  }
+  return null;
+}
+
 // صياغة سببية صريحة غير مسبوقة بأداة تحفّظ. «may reduce» و«associated with» ليست سببية.
 const CAUSAL_TERM = /\b(caus(?:e|es|ed|ing)|reduc(?:e|es|ed|ing)|prevent(?:s|ed|ing)?|lead(?:s)? to|led to|result(?:s|ed)? in|improv(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|decreas(?:e|es|ed|ing)|protect(?:s|ed|ing)?|lower(?:s|ed)?|effect of|due to|because of)\b|يسبب|يسبّب|تسبب|أدى إلى|يؤدي إلى|تؤدي إلى|يقلل|تقلل|يمنع|تمنع|يحسن|يحسّن|تحسن|بسبب/gi;
 const HEDGE_BEFORE = /\b(may|might|could|can|possibly|potentially|likely to|appear(?:s)? to|seem(?:s)? to)\s+(?:\w+\s+)?$|(?:قد|ربما|يُحتمل أن|يحتمل أن)\s+(?:\S+\s+)?$/i;
@@ -228,14 +250,28 @@ export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [] 
       ev.push({ role: 'manuscript', fileName: map.fileName, version: map.version, unitId: id, label: u.label, excerpt: u.text.includes(quote) ? quote : nq });
     }
     if (cat === 'causal' && ev.length && !ev.some((e) => hasUnhedgedCausal(e.excerpt))) reasons.push('not_causal_wording');
-    const distinct = new Set(ev.map((e) => e.unitId));
-    if (cat && distinct.size < CTX_CATEGORIES[cat].minEvidence) reasons.push('not_enough_evidence');
     // لا أرقام مختلقة: كل رقم في الواقعة يجب أن يظهر في نصوص الأدلة
     const evText = ev.map((e) => map.units[e.unitId].text).join(' \n ');
     const calc = verifyCalculations(it?.calculations, evText);
     if (!calc.ok) reasons.push(...calc.reasons);
-    const extra = unsupportedNumbers(`${fact} ${title}`, `${evText} ${[...calc.results].join(' ')} ${calc.steps.map((c) => c.expression).join(' ')}`);
+    let extra = unsupportedNumbers(`${fact} ${title}`, `${evText} ${[...calc.results].join(' ')} ${calc.steps.map((c) => c.expression).join(' ')}`);
+    // رقم غير وارد في الأدلة لكنه موجود في موضع أُرسل في الدفعة: يُضاف موضعه إلى الأدلة بدل رفض الملاحظة.
+    const added = [];
+    for (const num of extra.slice(0, 3)) {
+      const hit = locateNumber(num, packet.units, map);
+      if (!hit || ev.some((e) => e.unitId === hit.id)) continue;
+      const u = map.units[hit.id];
+      ev.push({ role: 'manuscript', fileName: map.fileName, version: map.version, unitId: hit.id, label: u.label, excerpt: hit.excerpt });
+      added.push(num);
+    }
+    if (added.length) {
+      const evText2 = ev.map((e) => map.units[e.unitId].text).join(' \n ');
+      extra = unsupportedNumbers(`${fact} ${title}`, `${evText2} ${[...calc.results].join(' ')} ${calc.steps.map((c) => c.expression).join(' ')}`);
+    }
     if (extra.length) reasons.push(`number_not_in_evidence:${extra.join(',')}`);
+    // عدد المواضع يُحسب بعد إضافة مواضع الأرقام، فهي أدلة حقيقية معروضة للمستخدم
+    const distinct = new Set(ev.map((e) => e.unitId));
+    if (cat && distinct.size < CTX_CATEGORIES[cat].minEvidence) reasons.push('not_enough_evidence');
     // تكرار مع ملاحظة برمجية على نفس المواضع
     const units = [...distinct].sort();
     const dupOf = existing.find((f) => f.method !== 'contextual' && f.evidence.length && f.evidence.every((e) => units.includes(e.unitId))
