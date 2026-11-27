@@ -7,7 +7,7 @@ import { buildPlan } from '../editor/plan.js';
 import { prepareManuscript } from '../editor/prepare.js';
 import { changesLogBuffer } from '../report/changes-log.js';
 import { readDocx } from '../readers/docx.js';
-import { buildPacket, runContextual, sectionNames } from '../ai/contextual.js';
+import { buildPacket, runContextual, sectionNames, translateFindings } from '../ai/contextual.js';
 import { verifyAll } from '../engine/verify.js';
 
 let pdfjsPromise = null;
@@ -256,4 +256,14 @@ export async function runContextualFor(projectId, runId, { provider, lang, demo 
   }
   await db.put('runs', run);
   return run;
+}
+
+/** ترجمة ملاحظات التحليل السياقي للغة أخرى عند الطلب، وحفظها مع التشغيل (تُدفع مرة واحدة). */
+export async function translateContextualFor(projectId, runId, { provider, target }) {
+  const run = await db.get('runs', runId);
+  const r = await translateFindings({ findings: run.findings, target, provider });
+  run.contextual = run.contextual || {};
+  run.contextual.translations = { ...(run.contextual.translations || {}), [target]: { at: new Date().toISOString(), model: r.model, promptVersion: r.promptVersion, applied: r.applied.length, failed: r.failed } };
+  await db.put('runs', run);
+  return r;
 }

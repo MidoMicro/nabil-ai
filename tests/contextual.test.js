@@ -6,7 +6,7 @@ import JSZip from 'jszip';
 import { readDocx } from '../src/readers/docx.js';
 import { runAnalysis } from '../src/engine/run.js';
 import { verifyAll } from '../src/engine/verify.js';
-import { buildPacket, verifyContextual, runContextual, demoContextProvider, hasUnhedgedCausal, knownFindings, evalExpression, verifyCalculations } from '../src/ai/contextual.js';
+import { buildPacket, verifyContextual, runContextual, demoContextProvider, hasUnhedgedCausal, knownFindings, evalExpression, verifyCalculations, needsTranslation, verifyTranslation, translateFindings } from '../src/ai/contextual.js';
 import { reportBuffer } from '../src/report/docx-report.js';
 import worker from '../worker/nabil-proxy.js';
 
@@ -275,5 +275,58 @@ describe('1.2: الحسبات المتحقَّق منها', () => {
     const src = fs.readFileSync(path.resolve('worker/nabil-proxy.js'), 'utf8');
     expect(src).toMatch(/"calculations"/);
     expect(src).toMatch(/re-computes every step/);
+  });
+});
+
+describe('ترجمة الملاحظات عند الطلب (أرخص)', () => {
+  const mk = () => verifyContextual({ findings: [{
+    category: 'alignment', priority: 'high', status: 'needs_verification',
+    title: 'الخلاصة عن الأداء الدراسي لم تُقس',
+    fact: 'الهدف عن النوم، لكن الخاتمة تقول "Reducing screen time will improve academic performance in adolescents."',
+    action: 'اقصر الاستنتاج على مدة النوم.',
+    evidence: [{ id: 'P11', quote: 'This study aimed to assess the association between daily screen time and sleep duration.' }, { id: 'P22', quote: 'Reducing screen time will improve academic performance in adolescents.' }],
+  }] }, map, packet, { lang: 'ar' }).findings;
+
+  it('تحدد الملاحظات التي تحتاج ترجمة للغة الواجهة فقط', () => {
+    const f = mk();
+    expect(needsTranslation(f, 'en')).toHaveLength(1);
+    expect(needsTranslation(f, 'ar')).toHaveLength(0);
+  });
+
+  it('ترفض ترجمة غيّرت رقمًا أو مقتطفًا', () => {
+    expect(verifyTranslation('العينة 1,250 مشاركًا', 'The sample was 1,250 participants').ok).toBe(true);
+    expect(verifyTranslation('العينة 1,250 مشاركًا', 'The sample was 1,205 participants').reasons).toContain('numbers_changed');
+    expect(verifyTranslation('تقول "will improve academic performance"', 'It says "may improve performance"').reasons).toContain('quote_changed');
+  });
+
+  it('تطبق الترجمة السليمة وتحتفظ بالأصل، وترفض المعيبة', async () => {
+    const f = [...mk(), ...mk().map((x) => ({ ...x, id: 'C002' }))];
+    const provider = async ({ items, target }) => {
+      expect(target).toBe('en');
+      expect(items[0]).not.toHaveProperty('evidence');
+      return { model: 'claude-haiku-test', items: [
+        { id: 'C001', title: 'Conclusion about academic performance, which was not measured', fact: 'The aim concerns sleep, but the conclusion says "Reducing screen time will improve academic performance in adolescents."', action: 'Limit the conclusion to sleep duration.' },
+        { id: 'C002', title: 'Conclusion about performance', fact: 'The conclusion says "screen time improves grades".', action: 'Limit it.' },
+      ] };
+    };
+    const r = await translateFindings({ findings: f, target: 'en', provider });
+    expect(r.applied).toEqual(['C001']);
+    expect(r.failed[0].id).toBe('C002');
+    expect(f[0].title.en).toMatch(/not measured/);
+    expect(f[0].title.ar).toBe('الخلاصة عن الأداء الدراسي لم تُقس');
+    expect(f[1].title.en).toBe(f[1].title.ar); // بقيت بلغتها الأصلية
+    expect(needsTranslation(f, 'en').map((x) => x.id)).toEqual(['C002']);
+  });
+
+  it('الخادم: نقطة الترجمة تستخدم نموذجًا أرخص وبدون effort', async () => {
+    let sent;
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => { sent = JSON.parse(init.body); return new Response(JSON.stringify({ model: 'claude-haiku-5-5', content: [{ type: 'text', text: '{"items":[{"id":"C001","title":"T"}]}' }] }), { status: 200 }); }));
+    const res = await worker.fetch(new Request('https://w.dev/v1/translate-findings', { method: 'POST', headers: { Origin: 'https://midomicro.github.io', 'X-Nabil-Access': 'secret' }, body: JSON.stringify({ target: 'en', items: [{ id: 'C001', title: 'عنوان' }] }) }), { ANTHROPIC_API_KEY: 'k', ACCESS_CODE: 'secret', ALLOWED_ORIGINS: 'https://midomicro.github.io' });
+    expect(res.status).toBe(200);
+    expect(sent.model).toBe('claude-haiku-5-5');
+    expect(sent).not.toHaveProperty('output_config');
+    expect(sent.system).toMatch(/Copy EXACTLY/);
+    expect((await res.json()).items[0].title).toBe('T');
+    vi.unstubAllGlobals();
   });
 });

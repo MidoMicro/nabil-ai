@@ -284,3 +284,63 @@ export async function runContextual({ map, provider, articleType, lang = 'ar', e
   const { findings, rejected } = verifyContextual(out, map, packet, { lang, existing });
   return { packet, findings, rejected, model: out.model || null, promptVersion: out.promptVersion || null, usage: out.usage || null, attempts };
 }
+
+// ===== ترجمة الملاحظات عند الطلب =====
+// التحليل يُكتب بلغة تقرير المشروع فقط (أرخص). عند عرض الملاحظات بلغة أخرى يطلب المستخدم ترجمتها
+// بنموذج أرخص مرة واحدة، وتُحفظ مع التشغيل. الترجمة لا تُقبل إذا غيّرت رقمًا أو نصًا مقتبسًا.
+export const TR_FIELDS = ['title', 'fact', 'assessment', 'action', 'authorData'];
+
+export function needsTranslation(findings, lang) {
+  return findings.filter((f) => f.method === 'contextual' && f.title?.lang && f.title.lang !== lang && !(f.translated || []).includes(lang));
+}
+
+const QUOTE_RE = /"([^"]{3,})"|“([^”]{3,})”|«([^»]{3,})»/g;
+const quotesOf = (s) => [...(s || '').matchAll(QUOTE_RE)].map((m) => (m[1] || m[2] || m[3]).trim());
+const sortedNums = (s) => numsOf(s).sort().join('|');
+
+/** يقارن حقلًا أصليًا بترجمته: نفس الأرقام، وكل نص مقتبس موجود حرفيًا. */
+export function verifyTranslation(original, translated) {
+  const reasons = [];
+  if (original && !translated?.trim()) reasons.push('empty');
+  if (sortedNums(original) !== sortedNums(translated)) reasons.push('numbers_changed');
+  const nt = normalizeSpace(translated || '');
+  for (const q of quotesOf(original)) if (!nt.includes(normalizeSpace(q))) { reasons.push('quote_changed'); break; }
+  return { ok: reasons.length === 0, reasons };
+}
+
+export function proxyTranslateProvider({ url, accessCode }) {
+  return async ({ items, target }) => {
+    let res;
+    try {
+      res = await fetch(`${url.replace(/\/+$/, '')}/v1/translate-findings`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode }, body: JSON.stringify({ items, target }),
+      });
+    } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || `http_${res.status}`), { code: data.error || `http_${res.status}`, detail: data.detail || null });
+    return data;
+  };
+}
+
+/**
+ * يترجم ويتحقق. يعدّل الملاحظات في مكانها (يملأ مفتاح اللغة الهدف فقط) ويرجع ملخصًا.
+ */
+export async function translateFindings({ findings, target, provider }) {
+  const todo = needsTranslation(findings, target);
+  if (!todo.length) return { applied: [], failed: [], model: null };
+  const items = todo.map((f) => Object.fromEntries([['id', f.id], ...TR_FIELDS.map((k) => [k, f[k] ? (f[k][f.title.lang] || f[k].ar || f[k].en || '') : ''])]));
+  const out = await provider({ items, target });
+  const byId = new Map((out.items || []).map((x) => [x.id, x]));
+  const applied = []; const failed = [];
+  for (const f of todo) {
+    const tr = byId.get(f.id);
+    if (!tr) { failed.push({ id: f.id, reasons: ['missing'] }); continue; }
+    const src = items.find((x) => x.id === f.id);
+    const bad = TR_FIELDS.flatMap((k) => (src[k] ? verifyTranslation(src[k], tr[k]).reasons.map((r) => `${k}:${r}`) : []));
+    if (bad.length) { failed.push({ id: f.id, reasons: bad }); continue; }
+    for (const k of TR_FIELDS) if (f[k] && tr[k]) f[k] = { ...f[k], [target]: tr[k].trim() };
+    f.translated = [...(f.translated || []), target];
+    applied.push(f.id);
+  }
+  return { applied, failed, model: out.model || null, promptVersion: out.promptVersion || null };
+}

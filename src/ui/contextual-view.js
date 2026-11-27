@@ -5,7 +5,7 @@ import { getLang, fmtDate } from './i18n.js';
 import { icon } from './icons.js';
 import * as svc from './service.js';
 import { getSettings, isConnected, ensureConsent, errorText } from './academic-view.js';
-import { demoContextProvider, proxyContextProvider, CONTEXT_PROMPT_VERSION, sectionNames } from '../ai/contextual.js';
+import { demoContextProvider, proxyContextProvider, CONTEXT_PROMPT_VERSION, sectionNames, needsTranslation, proxyTranslateProvider } from '../ai/contextual.js';
 
 const S = {
   ar: {
@@ -21,6 +21,7 @@ const S = {
     confirmExcluded: 'لا تُرسل أبدًا: المراجع، الإقرارات، الشكر، التمويل، الكلمات المفتاحية.',
     confirmTrunc: 'المخطوطة أطول من الحد؛ {n} موضعًا لن تُرسل ({s}). سيظهر هذا القيد في النتائج والتقرير.',
     confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادمك الوسيط وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
+    trNeed: 'ملاحظات التحليل السياقي مكتوبة بـ{from}. يمكن ترجمتها إلى {to} مرة واحدة (نموذج أرخص، تكلفة أقل من سنت). الأرقام والمقتطفات تُراجع برمجيًا.', trBtn: 'ترجمة إلى {to}', trBusy: 'جارٍ الترجمة…', trDone: 'تُرجمت {n} ملاحظة.', trFailed: 'لم تُقبل ترجمة {n} ملاحظة لأنها غيّرت رقمًا أو مقتطفًا؛ بقيت بلغتها الأصلية.', trDemo: 'الترجمة تحتاج الاتصال بالخادم الوسيط (غير متاحة في المعاينة).', langAr: 'العربية', langEn: 'الإنجليزية',
     send: 'أرسل وحلّل', cancel: 'إلغاء', reasons: 'الأسباب',
     rs: { unit_not_sent: 'موضع لم يُرسل', quote_not_found: 'المقتطف غير موجود حرفيًا', bad_quote: 'مقتطف غير صالح', not_enough_evidence: 'أدلة غير كافية', number_not_in_evidence: 'رقم غير موجود في الأدلة', bad_status: 'حالة غير مسموحة', bad_category: 'فئة غير معروفة', no_fact: 'بلا واقعة', no_title: 'بلا عنوان', duplicate_of: 'مكررة مع ملاحظة برمجية', duplicate: 'مكررة', not_causal_wording: 'الصياغة متحفظة وليست سببية', calc_invalid: 'حسبة غير صالحة', calc_unknown_number: 'رقم في الحسبة غير موجود في الأدلة', calc_mismatch: 'ناتج الحسبة غير صحيح' },
   },
@@ -37,6 +38,7 @@ const S = {
     confirmExcluded: 'Never sent: references, declarations, acknowledgements, funding, keywords.',
     confirmTrunc: 'The manuscript exceeds the limit; {n} location(s) will not be sent ({s}). This limit will appear in the results and report.',
     confirmPolicy: 'Text is sent to the Claude API (Anthropic) via your proxy; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
+    trNeed: 'Contextual findings are written in {from}. You can translate them to {to} once (cheaper model, under one cent). Numbers and excerpts are checked programmatically.', trBtn: 'Translate to {to}', trBusy: 'Translating…', trDone: '{n} finding(s) translated.', trFailed: '{n} translation(s) rejected for changing a number or excerpt; kept in the original language.', trDemo: 'Translation needs the proxy connection (not available in the preview).', langAr: 'Arabic', langEn: 'English',
     send: 'Send and analyse', cancel: 'Cancel', reasons: 'Reasons',
     rs: { unit_not_sent: 'location not sent', quote_not_found: 'excerpt not found verbatim', bad_quote: 'invalid excerpt', not_enough_evidence: 'not enough evidence', number_not_in_evidence: 'number not in evidence', bad_status: 'status not allowed', bad_category: 'unknown category', no_fact: 'no fact', no_title: 'no title', duplicate_of: 'duplicates a programmatic finding', duplicate: 'duplicate', not_causal_wording: 'hedged wording, not causal', calc_invalid: 'invalid calculation', calc_unknown_number: 'number in calculation not in evidence', calc_mismatch: 'calculation result is wrong' },
   },
@@ -109,5 +111,30 @@ export function contextualCard(p, run, rerender) {
         h('ul', {}, ctx.rejected.map((r) => h('li', { dir: 'auto' }, `${r.title}: ${r.reasons.map(reasonText).join('، ')}`))),
       ),
     ),
+  );
+}
+
+const trBusy = { on: false };
+/** شريط الترجمة عند الطلب فوق ملاحظات التحليل السياقي. */
+export function translateBanner(p, run, rerender) {
+  const lang = getLang();
+  const need = needsTranslation(run.findings, lang);
+  const failedN = run.contextual?.translations?.[lang]?.failed?.length || 0;
+  if (!need.length) return failedN ? h('div', { class: 'alert alert-warn small' }, C('trFailed', { n: failedN })) : null;
+  const name = (l) => C(l === 'ar' ? 'langAr' : 'langEn');
+  const live = isConnected();
+  return h('div', { class: 'alert alert-info small row between wrap gap' },
+    h('span', {}, live ? C('trNeed', { from: name(need[0].title.lang), to: name(lang) }) : C('trDemo')),
+    live && h('button', { class: 'btn btn-sm', disabled: trBusy.on, onclick: async () => {
+      if (!(await ensureConsent())) return;
+      trBusy.on = true; rerender();
+      try {
+        const s = getSettings();
+        const r = await svc.translateContextualFor(p.id, run.id, { provider: proxyTranslateProvider({ url: s.proxyUrl, accessCode: s.accessCode }), target: lang });
+        toast(C('trDone', { n: r.applied.length }), 'ok');
+        if (r.failed.length) toast(C('trFailed', { n: r.failed.length }), 'err');
+      } catch (e) { toast(errorText(e), 'err'); }
+      trBusy.on = false; rerender();
+    } }, trBusy.on ? C('trBusy') : C('trBtn', { to: name(lang) })),
   );
 }

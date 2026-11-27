@@ -7,7 +7,7 @@ import { STATUS, PRIORITY, FOLLOW, PATHS, METHOD, ARTICLE_TYPES, ENGINE_VERSION 
 import { describeLimit } from './engine/guidelines.js';
 import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
 import { academicView, settingsView } from './ui/academic-view.js';
-import { contextualCard } from './ui/contextual-view.js';
+import { contextualCard, translateBanner } from './ui/contextual-view.js';
 
 const APP_VERSION = '0.5.2';
 const GUIDE_KEY = 'nabil-guide-seen';
@@ -463,6 +463,7 @@ function findingGroups(p, run, list, fu) {
   if (!ctx.length) return h('div', { class: 'findings' }, prog.map((f) => findingCard(p, run, f, fu(f))));
   return [
     h('h3', { class: 'group-title ctx' }, icon('sparkle', 16), ' ', t('ctxGroup', { n: ctx.length })),
+    translateBanner(p, run, route),
     h('div', { class: 'findings' }, ctx.map((f) => findingCard(p, run, f, fu(f)))),
     prog.length > 0 && h('h3', { class: 'group-title' }, t('progGroup', { n: prog.length })),
     prog.length > 0 && h('div', { class: 'findings' }, prog.map((f) => findingCard(p, run, f, fu(f)))),
