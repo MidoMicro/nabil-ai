@@ -10,7 +10,7 @@ import { SECTION_TITLES } from '../readers/sections.js';
 /** أسماء الأقسام للعرض. */
 export const sectionNames = (keys, lang) => keys.map((k) => SECTION_TITLES[k]?.[lang] || k).join(lang === 'ar' ? '، ' : ', ');
 
-export const CONTEXT_PROMPT_VERSION = 'contextual-review-1.0';
+export const CONTEXT_PROMPT_VERSION = 'contextual-review-1.1';
 export const SCHEMA_VERSION = 'ctx-findings-1';
 export const MAX_PACKET_CHARS = 30000;
 export const MAX_QUOTE = 400;
@@ -73,6 +73,17 @@ function unsupportedNumbers(textBlob, evidenceText) {
   return [...new Set(numsOf(textBlob))].filter((n) => !have.has(n) && !(/^\d+$/.test(n) && Number(n) <= 20));
 }
 
+// صياغة سببية صريحة غير مسبوقة بأداة تحفّظ. «may reduce» و«associated with» ليست سببية.
+const CAUSAL_TERM = /\b(caus(?:e|es|ed|ing)|reduc(?:e|es|ed|ing)|prevent(?:s|ed|ing)?|lead(?:s)? to|led to|result(?:s|ed)? in|improv(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|decreas(?:e|es|ed|ing)|protect(?:s|ed|ing)?|lower(?:s|ed)?|effect of|due to|because of)\b|يسبب|يسبّب|تسبب|أدى إلى|يؤدي إلى|تؤدي إلى|يقلل|تقلل|يمنع|تمنع|يحسن|يحسّن|تحسن|بسبب/gi;
+const HEDGE_BEFORE = /\b(may|might|could|can|possibly|potentially|likely to|appear(?:s)? to|seem(?:s)? to)\s+(?:\w+\s+)?$|(?:قد|ربما|يُحتمل أن|يحتمل أن)\s+(?:\S+\s+)?$/i;
+export function hasUnhedgedCausal(text) {
+  for (const m of (text || '').matchAll(CAUSAL_TERM)) {
+    const before = text.slice(Math.max(0, m.index - 30), m.index);
+    if (!HEDGE_BEFORE.test(before)) return true;
+  }
+  return false;
+}
+
 const str = (x, max = 1200) => (typeof x === 'string' ? x.trim().slice(0, max) : '');
 
 /**
@@ -112,6 +123,7 @@ export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [] 
       if (!nu.includes(nq)) { reasons.push(`quote_not_found:${id}`); continue; }
       ev.push({ role: 'manuscript', fileName: map.fileName, version: map.version, unitId: id, label: u.label, excerpt: u.text.includes(quote) ? quote : nq });
     }
+    if (cat === 'causal' && ev.length && !ev.some((e) => hasUnhedgedCausal(e.excerpt))) reasons.push('not_causal_wording');
     const distinct = new Set(ev.map((e) => e.unitId));
     if (cat && distinct.size < CTX_CATEGORIES[cat].minEvidence) reasons.push('not_enough_evidence');
     // لا أرقام مختلقة: كل رقم في الواقعة يجب أن يظهر في نصوص الأدلة
@@ -181,14 +193,21 @@ export async function demoContextProvider({ units }) {
   return { model: 'demo-local-rules', promptVersion: 'demo', findings };
 }
 
+/** ملخص الملاحظات البرمجية الموجودة ليتجنب النموذج تكرارها (عنوان + مواضع فقط). */
+export function knownFindings(existing) {
+  return existing.filter((f) => f.method !== 'contextual' && !['compliant', 'not_applicable'].includes(f.status))
+    .slice(0, 40)
+    .map((f) => ({ title: String(f.title?.en || f.title?.ar || f.title || '').slice(0, 200), units: f.evidence.filter((e) => e.role === 'manuscript').map((e) => e.unitId).slice(0, 6) }));
+}
+
 export function proxyContextProvider({ url, accessCode }) {
-  return async ({ units, articleType, lang }) => {
+  return async ({ units, articleType, lang, known = [] }) => {
     let res;
     try {
       res = await fetch(`${url.replace(/\/+$/, '')}/v1/contextual-review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode },
-        body: JSON.stringify({ units: units.map((u) => ({ id: u.id, section: u.section, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) })), articleType, lang }),
+        body: JSON.stringify({ units: units.map((u) => ({ id: u.id, section: u.section, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) })), articleType, lang, known }),
       });
     } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
     const data = await res.json().catch(() => ({}));
@@ -206,7 +225,7 @@ export async function runContextual({ map, provider, articleType, lang = 'ar', e
   let out; let attempts = 0; let lastErr;
   while (attempts < maxAttempts) {
     attempts++;
-    try { out = await provider({ units: packet.units, articleType, lang }); break; } catch (e) {
+    try { out = await provider({ units: packet.units, articleType, lang, known: knownFindings(existing) }); break; } catch (e) {
       lastErr = e;
       if (e.code !== 'model_output_invalid') throw e;
     }

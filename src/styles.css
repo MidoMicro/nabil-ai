@@ -300,3 +300,5 @@ details[open].card summary::before { transform: rotate(90deg); }
 .ctx-card ul { margin: .3rem 0; padding-inline-start: 1.2rem; }
 .chip-ai { background: var(--violet-bg); color: var(--violet); border-color: #d9cff2; display: inline-flex; align-items: center; gap: .2rem; }
 .spinner.sm { width: 18px; height: 18px; border-width: 3px; }
+.group-title { font-size: 1rem; margin: 1rem 0 .5rem; display: flex; align-items: center; gap: .3rem; color: var(--muted, #555); }
+.group-title.ctx { color: var(--violet); }

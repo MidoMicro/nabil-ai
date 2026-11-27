@@ -9,7 +9,7 @@ import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
 import { academicView, settingsView } from './ui/academic-view.js';
 import { contextualCard } from './ui/contextual-view.js';
 
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.5.1';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -23,7 +23,7 @@ const PATH_OPTIONS = [
   { id: 'package', key: 'pathPackage', enabled: false, phase: 5 },
 ];
 const ROLE_KEY = { manuscript: 'manuscript', guidelines: 'guidelines', template: 'templateV' };
-const ui = { filters: { path: 'all', status: 'all', priority: 'all', follow: 'all' }, open: null, runId: null, busy: false, view: 'home' };
+const ui = { filters: { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }, open: null, runId: null, busy: false, view: 'home' };
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* */ } };
 
@@ -400,7 +400,8 @@ function resultsView(p, run) {
   const fu = (f) => p.followUps[f.key]?.status || f.followUp;
   const F = ui.filters;
   const list = run.findings.filter((f) => (F.path === 'all' || f.path === F.path) && (F.status === 'all' || f.status === F.status)
-    && (F.priority === 'all' || f.priority === F.priority) && (F.follow === 'all' || fu(f) === F.follow));
+    && (F.priority === 'all' || f.priority === F.priority) && (F.follow === 'all' || fu(f) === F.follow)
+    && (F.method === 'all' || (F.method === 'contextual' ? f.method === 'contextual' : f.method !== 'contextual')));
   const count = (fn) => run.findings.filter(fn).length;
   const statusChips = Object.keys(STATUS).filter((k) => count((f) => f.status === k)).map((k) =>
     h('button', { class: `chip st-${k} ${F.status === k ? 'on' : ''}`, onclick: () => { F.status = F.status === k ? 'all' : k; route(); } }, `${tx(STATUS[k])}: ${count((f) => f.status === k)}`));
@@ -444,13 +445,27 @@ function resultsView(p, run) {
       sel('status', [['all', t('allStatuses')], ...Object.entries(STATUS).map(([k, v]) => [k, tx(v)])]),
       sel('priority', [['all', t('allPriorities')], ...Object.entries(PRIORITY).map(([k, v]) => [k, tx(v)])]),
       sel('follow', [['all', t('allFollow')], ...Object.entries(FOLLOW).map(([k, v]) => [k, tx(v)])]),
-      Object.values(F).some((v) => v !== 'all') && h('button', { class: 'linkbtn', onclick: () => { ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all' }; route(); } }, t('clearFilters')),
+      run.findings.some((f) => f.method === 'contextual') && sel('method', [['all', t('allMethods')], ['programmatic', tx(METHOD.programmatic)], ['contextual', tx(METHOD.contextual)]]),
+      Object.values(F).some((v) => v !== 'all') && h('button', { class: 'linkbtn', onclick: () => { ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }; route(); } }, t('clearFilters')),
     ),
-    list.length ? h('div', { class: 'findings' }, list.map((f) => findingCard(p, run, f, fu(f))))
+    list.length ? findingGroups(p, run, list, fu)
       : h('div', { class: 'empty' }, run.findings.length ? t('noMatch') : t('noFindings')),
     requirementsView(run),
     checksView(run),
     coverageView(run),
+  ];
+}
+
+/** الملاحظات السياقية في قسم مستقل أولًا، ثم ملاحظات الفحوص البرمجية. */
+function findingGroups(p, run, list, fu) {
+  const ctx = list.filter((f) => f.method === 'contextual');
+  const prog = list.filter((f) => f.method !== 'contextual');
+  if (!ctx.length) return h('div', { class: 'findings' }, prog.map((f) => findingCard(p, run, f, fu(f))));
+  return [
+    h('h3', { class: 'group-title ctx' }, icon('sparkle', 16), ' ', t('ctxGroup', { n: ctx.length })),
+    h('div', { class: 'findings' }, ctx.map((f) => findingCard(p, run, f, fu(f)))),
+    prog.length > 0 && h('h3', { class: 'group-title' }, t('progGroup', { n: prog.length })),
+    prog.length > 0 && h('div', { class: 'findings' }, prog.map((f) => findingCard(p, run, f, fu(f)))),
   ];
 }
 
@@ -567,7 +582,7 @@ async function render() {
     else if (name === 'settings') { ui.view = 'settings'; shell(settingsView(route)); }
     else if (name.startsWith('p-')) {
       const id = name.slice(2);
-      if (ui.lastProject !== id) { ui.lastProject = id; ui.runId = null; ui.open = null; ui.mode = 'results'; ui.prepId = null; ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all' }; }
+      if (ui.lastProject !== id) { ui.lastProject = id; ui.runId = null; ui.open = null; ui.mode = 'results'; ui.prepId = null; ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }; }
       const auto = ui.autoRun; ui.autoRun = false;
       await viewProject(id, auto);
     } else await viewHome();
