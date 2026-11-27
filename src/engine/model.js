@@ -1,8 +1,8 @@
 // نموذج الملاحظة والتسميات الموحدة (عربي/إنجليزي).
 import { excerptAround } from '../core/text.js';
 
-export const ENGINE_VERSION = 'engine-0.2.0';
-export const RULES_VERSION = 'rules-phase2-2026.11';
+export const ENGINE_VERSION = 'engine-0.3.0';
+export const RULES_VERSION = 'rules-phase3-2026.11';
 
 export const STATUS = {
   compliant: { ar: 'مطابق', en: 'Compliant' },
@@ -57,6 +57,7 @@ export function makeFinding(f) {
     evidence: (f.evidence || []).filter(Boolean),
     scope: f.scope || null,
     method: f.method || 'programmatic',
+    fix: f.fix || null, // بيانات تساعد خطة التعديل (المرحلة 3)
     followUp: f.followUp || (f.status === 'compliant' || f.status === 'not_applicable' ? 'done' : 'open'),
   };
 }

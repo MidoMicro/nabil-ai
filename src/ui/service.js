@@ -3,6 +3,9 @@ import * as db from '../store/db.js';
 import { sha256Hex, uid } from '../core/text.js';
 import { sniffType, checkSize, FileRejected } from '../readers/guard.js';
 import { runAnalysis } from '../engine/run.js';
+import { buildPlan } from '../editor/plan.js';
+import { prepareManuscript } from '../editor/prepare.js';
+import { changesLogBuffer } from '../report/changes-log.js';
 
 let pdfjsPromise = null;
 async function getPdfjs() {
@@ -128,3 +131,64 @@ export async function fetchSample(name) {
 }
 
 export { db };
+
+// ===================== المرحلة 3: خطة التعديل والتجهيز =====================
+
+export function planFor(run) { return buildPlan(run); }
+
+export function planDecisions(p, runId) {
+  return p.plan && p.plan.runId === runId ? p.plan.decisions : {};
+}
+
+export async function setPlanDecision(projectId, runId, key, patch) {
+  const p = await getProject(projectId);
+  if (!p.plan || p.plan.runId !== runId) p.plan = { runId, decisions: {} };
+  const cur = p.plan.decisions[key] || { decision: 'pending', input: {} };
+  p.plan.decisions[key] = { ...cur, ...patch, input: { ...(cur.input || {}), ...(patch.input || {}) }, updatedAt: new Date().toISOString() };
+  await updateProject(p);
+  return p;
+}
+
+/** يطبّق الخطة: نسخة نظيفة (إصدار جديد للمخطوطة) + نسخة مراجعة + سجل تغييرات + تحقق + إعادة فحص. */
+export async function prepareFromPlan(projectId, runId, lang) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  const mEntry = p.files.manuscript.find((f) => f.version === run.fileVersions.manuscript);
+  const mData = await db.get('files', mEntry.fileId);
+  const items = buildPlan(run);
+  const decisions = planDecisions(p, runId);
+  const out = await prepareManuscript({ origBuf: mData.data, fileName: mEntry.name, version: mEntry.version, items, decisions, layout: run.info.layout, lang });
+  const newVersion = (p.files.manuscript.at(-1)?.version || 0) + 1;
+  const logBlob = await changesLogBuffer({ rows: out.rows, verification: out.verification, fileName: mEntry.name, baseVersion: mEntry.version, newVersion, lang, blob: true });
+  const log = await logBlob.arrayBuffer();
+  const base = mEntry.name.replace(/\.docx$/i, '').replace(/-nabil-v\d+(-clean)?$/i, '');
+  await addFile(projectId, 'manuscript', { name: `${base}-nabil-v${newVersion}.docx`, data: out.clean });
+  const reviewId = uid('file');
+  const logId = uid('file');
+  await db.put('files', { id: reviewId, projectId, role: 'output', version: newVersion, name: `${base}-nabil-v${newVersion}-review.docx`, data: out.review });
+  await db.put('files', { id: logId, projectId, role: 'output', version: newVersion, name: `${base}-nabil-v${newVersion}-changes-log.docx`, data: log });
+  const newRun = await runProject(projectId, run.options.path);
+  const actionable = (r) => new Set(r.findings.filter((f) => !['compliant', 'not_applicable'].includes(f.status)).map((f) => f.key));
+  const before = actionable(run); const after = actionable(newRun);
+  const prepared = {
+    id: uid('prep'), createdAt: new Date().toISOString(), fromRunId: runId, newRunId: newRun.id,
+    baseVersion: mEntry.version, newVersion, cleanName: `${base}-nabil-v${newVersion}.docx`,
+    reviewFileId: reviewId, logFileId: logId,
+    verification: out.verification,
+    rows: out.rows.map((r) => ({ key: r.key, decision: r.decision, applied: r.applied, failedReason: r.failedReason, title: r.item.title, kind: r.item.kind })),
+    resolved: [...before].filter((k) => !after.has(k)), remaining: [...before].filter((k) => after.has(k)), introduced: [...after].filter((k) => !before.has(k)),
+  };
+  const fresh = await getProject(projectId);
+  fresh.prepared = [...(fresh.prepared || []), prepared];
+  await updateProject(fresh);
+  return { prepared, newRun };
+}
+
+export async function fileBlob(fileId) {
+  const f = await db.get('files', fileId);
+  return f ? { name: f.name, blob: new Blob([f.data], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }) } : null;
+}
+export async function manuscriptBlob(p, version) {
+  const e = p.files.manuscript.find((f) => f.version === version);
+  return e ? fileBlob(e.fileId) : null;
+}

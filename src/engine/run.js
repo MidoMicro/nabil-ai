@@ -12,6 +12,21 @@ import { checkSections, checkDeclarations, checkCausalLanguage } from './checks/
 import { verifyAll } from './verify.js';
 import { ENGINE_VERSION, RULES_VERSION, ARTICLE_TYPES, resetIds } from './model.js';
 
+/** معلومات بنية المخطوطة اللازمة لخطة التعديل: أين نُدرج الإقرارات والتسميات، وما لغة المخطوطة. */
+export function manuscriptLayout(ms) {
+  const paras = ms.blocks.filter((b) => b.type === 'para' && b.text && !b.inTextBox);
+  const refsHeading = paras.find((b) => b.isHeading && b.section === 'references');
+  const bodyRef = [...paras].reverse().find((b) => !b.isHeading && !['references', 'front', 'abstract', 'keywords'].includes(b.section) && !b.numbered) || paras.find((b) => !b.isHeading);
+  const headingRef = paras.find((b) => b.isHeading && b.section !== 'front') || null;
+  const arabic = paras.filter((b) => /[\u0600-\u06FF]/.test(b.text)).length;
+  return {
+    refsHeadingId: refsHeading?.id || null,
+    bodyRefId: bodyRef?.id || null,
+    headingRefId: headingRef?.id || null,
+    msLang: arabic > paras.length / 2 ? 'ar' : 'en',
+  };
+}
+
 export async function readAny(buf, meta, pdfjs) {
   const kind = sniffType(new Uint8Array(buf.slice(0, 8)));
   if (kind === 'pdf') return readPdf(buf, pdfjs, meta);
@@ -78,6 +93,7 @@ export async function runAnalysis({ manuscript, guidelines, template = null, opt
     result.files.push({ role: 'manuscript', fileName: manuscript.fileName, version: manuscript.version, sha256: manuscript.sha256, bytes: manuscript.buf.byteLength });
     result.coverage.manuscript = ms.limitations;
     result.info.manuscriptStats = ms.stats;
+    result.info.layout = manuscriptLayout(ms);
     check('read_manuscript', 'done', { scope: { ar: `${ms.stats.paragraphs} فقرة، ${ms.stats.tables} جدول`, en: `${ms.stats.paragraphs} paragraphs, ${ms.stats.tables} tables` } });
   } catch (e) {
     check('read_manuscript', 'failed', { reason: { ar: e.messageAr || 'تعذرت قراءة المخطوطة.', en: e.message } });

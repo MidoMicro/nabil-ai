@@ -296,3 +296,98 @@ describe('تقرير Word للمرحلة 2 (مع قالب)', () => {
     });
   }
 });
+
+// ======================= المرحلة 3: التجهيز المعتمد =======================
+import { buildPlan, opsFromPlan } from '../src/editor/plan.js';
+import { prepareManuscript } from '../src/editor/prepare.js';
+import { applyEdits } from '../src/editor/docx-edit.js';
+import { changesLogBuffer } from '../src/report/changes-log.js';
+
+describe('المرحلة 3 — خطة التعديل وتطبيقها', () => {
+  let r, items, out, r2;
+  const decisions = {};
+  beforeAll(async () => {
+    r = await run('synthetic-manuscript-en.docx', 'synthetic-guidelines-3to6.pdf');
+    items = buildPlan(r);
+    for (const i of items) {
+      if (i.kind === 'keywords') decisions[i.key] = { decision: 'approved', input: { keep: i.fix.items.slice(0, 6) } };
+      else if (i.kind === 'ratio') decisions[i.key] = { decision: 'approved', input: { choice: 'table' } };
+      else if (i.kind === 'caption') decisions[i.key] = { decision: 'approved', input: { text: 'Distribution of infection by surgical duration.' } };
+      else if (i.key.endsWith(':funding')) decisions[i.key] = { decision: 'approved', input: { text: 'This synthetic study received no external funding.' } };
+      else if (i.key.endsWith(':ethics')) decisions[i.key] = { decision: 'rejected' };
+      else decisions[i.key] = { decision: 'deferred' };
+    }
+    out = await prepareManuscript({ origBuf: load('synthetic-manuscript-en.docx'), fileName: 'm.docx', version: 1, items, decisions, layout: r.info.layout, lang: 'ar' });
+    r2 = await runAnalysis({ manuscript: { buf: out.clean.slice(0), fileName: 'm.docx', version: 2, sha256: 't' }, guidelines: { buf: load('synthetic-guidelines-3to6.pdf'), fileName: 'g.pdf', version: 1, sha256: 't' }, options: { path: 'both', articleType: 'original' }, pdfjs, pdfOptions: { standardFontDataUrl: path.resolve('node_modules/pdfjs-dist/standard_fonts') + '/' } });
+  });
+  const open = (x) => r2.findings.filter((f) => !['compliant', 'not_applicable'].includes(f.status)).map((f) => f.key);
+
+  it('البنود تُبنى من الملاحظات بأنواعها', () => {
+    const kinds = new Set(items.map((i) => i.kind));
+    for (const k of ['ratio', 'keywords', 'caption', 'declaration', 'manual']) expect(kinds.has(k)).toBe(true);
+  });
+  it('المعتمد طُبّق وحُلّت ملاحظاته بعد إعادة الفحص', () => {
+    expect(open()).not.toContain('review:ratio_mismatch:T1:2:0.07');
+    expect(open()).not.toContain('journal:keywords_count');
+    expect(open()).not.toContain('review:figure_ref_no_caption:2');
+    expect(open()).not.toContain('review:declaration_missing:funding');
+    expect(r2.findings.find((f) => f.key === 'journal:keywords_count').status).toBe('compliant');
+  });
+  it('المرفوض والمؤجل لم يتغيرا', () => {
+    expect(open()).toContain('review:declaration_missing:ethics');
+    expect(open()).toContain('review:declaration_missing:consent');
+  });
+  it('التحقق: كل ما لم يُعتمد تغييره بقي كما هو (أرقام، جداول، صور، تسميات، مراجع، فقرات)', () => {
+    expect(out.verification.pass).toBe(true);
+    expect(out.verification.checks.map((c) => c.id)).toEqual(['numbers', 'tables', 'drawings', 'captions', 'references', 'paragraphs']);
+    expect(out.verification.reviewReadable).toBe(true);
+  });
+  it('نسخة المراجعة: أحمر للجديد، مشطوب للمحذوف، أصفر لقرار المؤلف؛ والنظيفة بلا تلوين', async () => {
+    const xr = await (await JSZip.loadAsync(out.review)).file('word/document.xml').async('string');
+    const xc = await (await JSZip.loadAsync(out.clean)).file('word/document.xml').async('string');
+    expect(xr).toContain('w:val="C00000"');
+    expect(xr).toContain('<w:strike/>');
+    expect(xr).toContain('w:val="yellow"');
+    expect(xc).not.toContain('w:val="C00000"');
+    expect(xc).not.toContain('w:val="yellow"');
+    expect(xc).toContain('0.7%');
+  });
+  it('لا يُضاف إقرار بدون نص المؤلف: الموافقة بلا نص لا تُطبَّق', () => {
+    const it2 = items.find((i) => i.key.endsWith(':consent'));
+    const { ops } = opsFromPlan([it2], { [it2.key]: { decision: 'approved', input: {} } }, r.info.layout, 'ar');
+    expect(ops.some((o) => o.type === 'insertBefore' && o.id === 'declarations')).toBe(false);
+    expect(ops.some((o) => o.type === 'markBefore')).toBe(true);
+  });
+  it('نص مكرر في الموضع يوقف التطبيق ولا يخمّن', async () => {
+    const res = await applyEdits(load('synthetic-manuscript-en.docx'), [{ id: 'x', type: 'replace', unitId: 'P6', oldText: 'group', newText: 'arm' }], 'clean');
+    expect(res.results[0]).toMatchObject({ ok: false, reason: 'ambiguous' });
+  });
+  it('سجل التغييرات يُنشأ بالعربية والإنجليزية', async () => {
+    for (const lang of ['ar', 'en']) {
+      const buf = await changesLogBuffer({ rows: out.rows, verification: out.verification, fileName: 'm.docx', baseVersion: 1, newVersion: 2, lang });
+      const t = (await (await JSZip.loadAsync(buf)).file('word/document.xml').async('string')).replace(/<[^>]+>/g, '');
+      expect(t).toContain(lang === 'ar' ? 'سجل التغييرات' : 'Change log');
+      expect(t).toContain('0.7%');
+    }
+  });
+});
+
+describe('المرحلة 3 — مخطوطة عربية ومراجع قبل القائمة', () => {
+  it('إقرار عربي يُدرج بعنوان عربي قبل المراجع، وتسمية «الشكل 2:»', async () => {
+    const r = await run('synthetic-manuscript-ar.docx', 'synthetic-guidelines-3to6.pdf');
+    const items = buildPlan(r);
+    const d = {};
+    for (const i of items) {
+      if (i.key.endsWith(':funding')) d[i.key] = { decision: 'approved', input: { text: 'لم تتلقَّ هذه الدراسة الاصطناعية أي تمويل.' } };
+      if (i.kind === 'caption') d[i.key] = { decision: 'approved', input: { text: 'توزيع العدوى حسب مدة الجراحة.' } };
+    }
+    const out = await prepareManuscript({ origBuf: load('synthetic-manuscript-ar.docx'), fileName: 'a.docx', version: 1, items, decisions: d, layout: r.info.layout, lang: 'ar' });
+    expect(out.verification.pass).toBe(true);
+    const ms2 = await readDocx(out.clean.slice(0), { fileName: 'a.docx', version: 2 });
+    const texts = ms2.blocks.filter((b) => b.type === 'para').map((b) => b.text);
+    const iRef = texts.indexOf('المراجع');
+    expect(texts.indexOf('التمويل')).toBeGreaterThan(-1);
+    expect(texts.indexOf('التمويل')).toBeLessThan(iRef);
+    expect(texts).toContain('الشكل 2: توزيع العدوى حسب مدة الجراحة.');
+  });
+});

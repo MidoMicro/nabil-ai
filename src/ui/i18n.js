@@ -4,7 +4,7 @@ const KEY = 'nabil-lang';
 const T = {
   ar: {
     appTagline: 'مساعد أكاديمي لمراجعة المخطوطات وتجهيزها للنشر',
-    devBadge: 'نسخة تطوير — المرحلة 2',
+    devBadge: 'نسخة تطوير — المرحلة 3',
     safeBadge: 'المعالجة على جهازك',
     safeTitle: 'لا تُرسل الملفات إلى أي خادم. القراءة والفحص يتمان داخل هذا المتصفح.',
     footer: 'كل الفحوص في هذه المرحلة برمجية، ولا يُستخدم أي نموذج ذكاء اصطناعي. الملفات تُحفظ في هذا المتصفح فقط.',
@@ -70,7 +70,7 @@ const T = {
   },
   en: {
     appTagline: 'An academic assistant for reviewing manuscripts and preparing them for publication',
-    devBadge: 'Development build — Phase 2',
+    devBadge: 'Development build — Phase 3',
     safeBadge: 'Processed on your device',
     safeTitle: 'Files are never sent to a server. Reading and checking happen inside this browser.',
     footer: 'All checks in this phase are programmatic; no AI model is used. Files are stored in this browser only.',

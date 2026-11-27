@@ -5,8 +5,9 @@ import { t, tx, getLang, setLang, applyDir, fmtDate } from './ui/i18n.js';
 import { icon } from './ui/icons.js';
 import { STATUS, PRIORITY, FOLLOW, PATHS, METHOD, ARTICLE_TYPES, ENGINE_VERSION } from './engine/model.js';
 import { describeLimit } from './engine/guidelines.js';
+import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
 
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.3.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -15,7 +16,7 @@ const PATH_OPTIONS = [
   { id: 'review', key: 'pathReview', enabled: true },
   { id: 'journal', key: 'pathJournal', enabled: true },
   { id: 'both', key: 'pathBoth', enabled: true },
-  { id: 'prepare', key: 'pathPrepare', enabled: false, phase: 3 },
+  { id: 'prepare', key: 'pathPrepare', enabled: true },
   { id: 'compare', key: 'pathCompare', enabled: false, phase: 4 },
   { id: 'package', key: 'pathPackage', enabled: false, phase: 5 },
 ];
@@ -269,7 +270,10 @@ async function viewProject(id, autoRun) {
       h('section', { class: 'content' },
         stale && !isOld && h('div', { class: 'alert alert-warn' }, t('staleBanner', { list: staleList })),
         isOld && h('div', { class: 'alert alert-info' }, t('oldRunBanner', { date: fmtDate(run.createdAt) }), ' ', h('button', { class: 'linkbtn', onclick: () => { ui.runId = null; route(); } }, t('showLatest'))),
-        run ? resultsView(p, run) : h('div', { class: 'empty' }, t('notRunYet')),
+        ui.prepId && (p.prepared || []).find((x) => x.id === ui.prepId) && preparedView(p, p.prepared.find((x) => x.id === ui.prepId), { openRun: (id) => { ui.runId = id; ui.prepId = null; ui.mode = 'results'; route(); } }),
+        !run ? h('div', { class: 'empty' }, t('notRunYet'))
+          : ui.mode === 'plan' ? planView(p, run, runs[0]?.id, { rerender: route, onBack: () => { ui.mode = 'results'; route(); }, onBuild: () => doPrepare(p, run) })
+          : resultsView(p, run),
       ),
     ),
   );
@@ -285,6 +289,22 @@ async function doRun(p, path) {
     toast(t('runDone'), 'ok');
   } catch (e) { toast(getLang() === 'ar' && e.messageAr ? e.messageAr : e.message, 'err'); }
   ui.busy = false;
+  route();
+}
+
+async function doPrepare(p, run) {
+  if (ui.busy) return;
+  ui.busy = true;
+  shell(h('div', { class: 'busy' }, h('div', { class: 'spinner' }), h('div', {}, P('building'))));
+  try {
+    const { prepared, newRun } = await buildVersions(p, run);
+    ui.prepId = prepared.id;
+    ui.runId = newRun.id;
+    ui.mode = 'results';
+    toast(P('resultTitle'), 'ok');
+  } catch (e) { console.error(e); toast(getLang() === 'ar' && e.messageAr ? e.messageAr : e.message, 'err'); }
+  ui.busy = false;
+  window.scrollTo(0, 0);
   route();
 }
 
@@ -338,7 +358,10 @@ function projectPanel(p, runs, run) {
       h('div', { class: 'paths compact' }, PATH_OPTIONS.map((o) => h('label', { class: `path ${o.enabled ? '' : 'disabled'}` },
         h('input', { type: 'radio', name: 'ppath', value: o.id, disabled: !o.enabled, checked: o.id === path, onchange: () => { path = o.id; } }),
         h('span', {}, t(o.key)), !o.enabled && h('span', { class: 'soon' }, t('phaseN', { n: o.phase }))))),
-      h('button', { class: 'btn btn-primary block', onclick: () => doRun(p, path) }, icon('play', 16), t('runCheck')),
+      h('button', { class: 'btn btn-primary block', onclick: () => {
+        if (path === 'prepare') { if (!run) { toast(P('needRun'), 'err'); return; } ui.mode = 'plan'; ui.prepId = null; route(); return; }
+        ui.mode = 'results'; doRun(p, path);
+      } }, icon('play', 16), t('runCheck')),
     ),
     runs.length > 0 && h('div', { class: 'card' },
       h('strong', {}, t('runHistory')),
@@ -350,6 +373,11 @@ function projectPanel(p, runs, run) {
           r.fileVersions.guidelines && `${t('guidelinesV')} v${r.fileVersions.guidelines}`,
           r.fileVersions.template && `${t('templateV')} v${r.fileVersions.template}`,
         ].filter(Boolean).join(' · ')))))),
+    (p.prepared || []).length > 0 && h('div', { class: 'card' },
+      h('strong', {}, P('history')),
+      h('ul', { class: 'vlist' }, p.prepared.slice().reverse().map((x) => h('li', { class: x.id === ui.prepId ? 'current' : '' },
+        h('button', { class: 'linkbtn', onclick: () => { ui.prepId = x.id; ui.mode = 'results'; window.scrollTo(0, 0); route(); } }, `v${x.baseVersion} → v${x.newVersion}`),
+        h('div', { class: 'muted small' }, fmtDate(x.createdAt)))))),
     h('div', { class: 'card danger' },
       h('button', { class: 'btn btn-sm btn-danger', onclick: (e) => {
         const b = e.currentTarget;
@@ -395,6 +423,7 @@ function resultsView(p, run) {
             const safe = p.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
             await download(blob, `NabilAI-report-${safe ? safe + '-' : ''}${new Date(run.createdAt).toISOString().slice(0, 10)}-${reportLang}.docx`);
           } }, icon('report', 18), t('downloadReport')),
+          h('button', { class: 'btn btn-accent', onclick: () => { ui.mode = 'plan'; ui.prepId = null; window.scrollTo(0, 0); route(); } }, icon('map', 18), P('openPlan')),
         ),
       ),
       h('div', { class: 'chips' }, statusChips, prioChips),
@@ -529,7 +558,7 @@ async function render() {
     else if (name === 'backup') viewBackup();
     else if (name.startsWith('p-')) {
       const id = name.slice(2);
-      if (ui.lastProject !== id) { ui.lastProject = id; ui.runId = null; ui.open = null; ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all' }; }
+      if (ui.lastProject !== id) { ui.lastProject = id; ui.runId = null; ui.open = null; ui.mode = 'results'; ui.prepId = null; ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all' }; }
       const auto = ui.autoRun; ui.autoRun = false;
       await viewProject(id, auto);
     } else await viewHome();

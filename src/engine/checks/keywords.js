@@ -167,6 +167,10 @@ export function checkKeywords(ms, guide, { articleType }) {
     requirement,
     action,
     evidence: [kwEv, reqEv(r)],
+    fix: !ok && !ambiguous ? {
+      type: 'keywords', unitId: kw.unitId, listText: kw.listText.trim(), items: kw.items, min: r.min, max: r.max ?? r.exact,
+      sep: /;/.test(kw.listText) ? '; ' : /؛/.test(kw.listText) ? '؛ ' : /،/.test(kw.listText) ? '، ' : ', ',
+    } : null,
   }));
   return { info, findings };
 }

@@ -140,6 +140,7 @@ export function checkRatios(ms) {
               : { ar: 'لم يُحدَّد برمجيًا هل القيمتان تخصان المجموعة ونقطة القياس نفسيهما؛ قد يكون الاختلاف مقصودًا إذا اختلفت المجموعة.', en: 'Whether both refer to the same group and time point was not determined programmatically; the difference may be intended.' },
             action: { ar: 'راجع البيانات الأصلية وحدد القيمة الصحيحة، ثم وحّدها في الملخص والجدول.', en: 'Check the source data, determine the correct value, and make the abstract and table consistent.' },
             authorData: { ar: 'القيمة الصحيحة من البيانات المعتمدة.', en: 'The correct value from the approved dataset.' },
+            fix: { type: 'ratio', label: row.label, abstract: { unitId: p.id, text: absPct }, table: { unitId: b.cellId, text: tabPct } },
             evidence: [
               evidence(ms, 'manuscript', p.id, a.start, a.end, 90),
               evidence(ms, 'manuscript', b.cellId, 0, null),

@@ -98,6 +98,7 @@ export function checkDeclarations(ms, { articleType, requirements, guides }) {
         : { ar: `معلومات «${d.ar}» كما يقرها المؤلفون.`, en: `"${d.en}" information as confirmed by the authors.` },
       requirement: req ? { text: req.textOriginal, label: req.source.label, fileName: req.source.fileName, version: req.source.version, obligation: { ar: { mandatory: 'إلزامي', recommended: 'موصى به', unspecified: 'غير محدد' }[req.obligation], en: req.obligation }, applicability: { ar: req.applicability.ar, en: req.applicability.en } } : null,
       evidence: [reqEv],
+      fix: { type: 'declaration', declaration: k },
       scope: { ar: 'بحثت في كل فقرات المخطوطة عدا قائمة المراجع، بعناوين الإقرار الشائعة وعباراته بالعربية والإنجليزية.', en: 'Searched all paragraphs except references for common headings and phrases in Arabic and English.' },
     }));
   }
@@ -124,6 +125,13 @@ export function checkCausalLanguage(ms) {
       assessment: { ar: 'الصياغة السببية تحتاج تصميمًا يدعمها (مثل تجربة معشاة). في الدراسات الرصدية تُفضّل صياغة الارتباط. لم يُحدَّد تصميم الدراسة برمجيًا.', en: 'Causal claims need a design that supports them (e.g. an RCT); observational studies usually call for associational wording. The study design was not determined programmatically.' },
       action: { ar: 'راجع العبارة: إن لم يدعم التصميم السببية، استخدم صياغة مثل «ارتبط بـ».', en: 'Review it; if the design does not support causation, use wording such as "was associated with".' },
       evidence: [evidence(ms, 'manuscript', p.id, m.index, m.index + m[0].length, 80)],
+      fix: (() => {
+        const t = p.text;
+        let s0 = m.index; while (s0 > 0 && !/[.!?؛]/.test(t[s0 - 1])) s0--;
+        let e0 = m.index; while (e0 < t.length && !/[.!?؛]/.test(t[e0])) e0++;
+        if (e0 < t.length) e0++;
+        return { type: 'text', unitId: p.id, text: t.slice(s0, e0).trim() };
+      })(),
     }));
   }
   return { findings };

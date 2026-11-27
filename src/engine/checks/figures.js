@@ -117,6 +117,12 @@ export function checkFigures(ms) {
           en: `Add a caption for ${K.label.en} ${num}, or correct the citation number. If the caption is in a separate file, upload it so it can be checked.`,
         },
         evidence: [evidence(ms, 'manuscript', first.unitId, first.start, first.end, 60)],
+        fix: (() => {
+          const caps = [...captions.entries()].sort((x, y) => x[0] - y[0]);
+          const prev = caps.filter(([n]) => n < num).pop() || caps[caps.length - 1];
+          const after = prev && !prev[1].unitId.includes('.X') ? prev[1].unitId : first.unitId;
+          return { type: 'caption', kind, num, refUnitId: first.unitId, afterUnitId: after, styleUnitId: prev ? prev[1].unitId : first.unitId };
+        })(),
         scope: {
           ar: `بحثت في كل فقرات المخطوطة المقروءة، بما فيها مربعات النص وقسم تسميات الأشكال، عن فقرة تبدأ بـ «${iso(`${K.label.en} ${num}`)}» أو «${K.label.ar} ${num}».${imageLimit ? ' ملاحظة: النص داخل الصور لا يُقرأ.' : ''}`,
           en: `Searched all readable manuscript paragraphs, including text boxes and legends, for a paragraph starting with "${K.label.en} ${num}".${imageLimit ? ' Note: text inside images is not read.' : ''}`,
