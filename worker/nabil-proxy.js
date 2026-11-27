@@ -20,6 +20,35 @@ const TR_PROMPT_VERSION = 'translate-findings-1.0';
 const RD_PROMPT_VERSION = 'reply-drafts-1.1';
 const RD_MAX_ITEMS = 60;
 const RD_MAX_CHARS = 26000;
+const CM_PROMPT_VERSION = 'citation-match-1.0';
+const CM_MAX_ITEMS = 400;
+const CM_MAX_CHARS = 28000;
+
+const CM_SYSTEM = `You check whether a numbered citation points at a plausible reference, in a medical or life-science manuscript.
+
+For each item you get:
+- sentence: one sentence from the manuscript that cites reference N.
+- reference: the reference entry for N as it appears in the manuscript's own reference list (usually its title).
+
+Judge ONE thing only: could the work described by that reference entry plausibly be the source for what the sentence says? You are NOT judging whether the claim is true, whether the study is good, or whether the reference proves the claim. You cannot read the cited article — only its entry.
+
+Report an item ONLY when something is wrong:
+- "mismatch": the reference entry is about a clearly different subject, population, or study type than the sentence needs. Example: a sentence about endothelial permeability in cell culture citing a reference titled as a macroecological study of species distribution.
+- "unclear": the entry is too vague, truncated or generic to tell, AND the sentence makes a specific factual or numeric claim.
+
+Say NOTHING about an item that is plausible. Do not list it. A broad topical overlap is enough to be plausible; related subfields of the same disease are plausible. Be conservative: when in doubt, leave it out. A long list of weak flags is worse than a short list of real ones.
+
+Rules you must follow:
+- sentenceQuote must be copied verbatim (character for character) from that item's sentence, and should be the shortest span that shows the problem.
+- referenceTopic must be copied verbatim from that item's reference entry.
+- Never invent a reference number, an author, a year, or a journal.
+- "why" is one or two sentences in the report language, naming the subject of the sentence and the subject of the reference entry, nothing more.
+- priority: "high" for a clear subject mismatch, "medium" otherwise.
+
+Return JSON only:
+{"judgments":[{"key":"<key>","verdict":"mismatch"|"unclear","sentenceQuote":"<verbatim>","referenceTopic":"<verbatim>","why":"<short>","priority":"high"|"medium"}]}
+Return an empty judgments array if nothing is wrong.`;
+
 
 const RD_SYSTEM = `You help authors draft a point-by-point response to journal reviewers (medicine and health sciences).
 For each item you get: the reviewer comment, the author's own draft reply (may be empty), the app's verified status, and a few paragraphs of the REVISED manuscript with their ids.
@@ -142,12 +171,13 @@ export default {
 
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/health') {
-      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && env.ACCESS_CODE), promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION }, 200, h);
+      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && env.ACCESS_CODE), promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION }, 200, h);
     }
     const isCtx = url.pathname === '/v1/contextual-review';
     const isTr = url.pathname === '/v1/translate-findings';
     const isRd = url.pathname === '/v1/reply-drafts';
-    if (request.method !== 'POST' || (url.pathname !== '/v1/academic-style' && !isCtx && !isTr && !isRd)) return json({ error: 'not_found' }, 404, h);
+    const isCm = url.pathname === '/v1/citation-match';
+    if (request.method !== 'POST' || (url.pathname !== '/v1/academic-style' && !isCtx && !isTr && !isRd && !isCm)) return json({ error: 'not_found' }, 404, h);
     if (!allowed.includes(origin)) return json({ error: 'origin_not_allowed' }, 403, h);
     if (!env.ANTHROPIC_API_KEY || !env.ACCESS_CODE) return json({ error: 'not_configured' }, 500, h);
     if (!safeEqual(request.headers.get('X-Nabil-Access') || '', env.ACCESS_CODE)) return json({ error: 'bad_access_code' }, 401, h);
@@ -157,6 +187,7 @@ export default {
     if (isCtx) return contextual(body, env, h);
     if (isTr) return translate(body, env, h);
     if (isRd) return replyDrafts(body, env, h);
+    if (isCm) return citationMatch(body, env, h);
     const sentences = Array.isArray(body.sentences) ? body.sentences : [];
     const mode = MODES[body.mode] ? body.mode : 'polish';
     if (!sentences.length || sentences.length > MAX_SENTENCES) return json({ error: 'bad_size' }, 400, h);
@@ -295,4 +326,28 @@ async function replyDrafts(body, env, h) {
   const ids = new Set(clean.map((x) => x.id));
   const drafts = (Array.isArray(parsed.drafts) ? parsed.drafts : []).filter((d) => ids.has(d?.id)).slice(0, RD_MAX_ITEMS);
   return json({ drafts, model: r.model, promptVersion: RD_PROMPT_VERSION, usage: r.usage }, 200, h);
+}
+
+/** تطابق الاستشهاد مع المرجع: النموذج يحكم على التناسب الموضوعي فقط، والتطبيق يتحقق من كل حكم. */
+async function citationMatch(body, env, h) {
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (!items.length || items.length > CM_MAX_ITEMS) return json({ error: 'bad_size' }, 400, h);
+  if (items.some((it) => typeof it?.key !== 'string' || typeof it?.sentence !== 'string' || typeof it?.reference !== 'string')) return json({ error: 'bad_input' }, 400, h);
+  const raw = JSON.stringify(items);
+  if (raw.length > CM_MAX_CHARS) return json({ error: 'too_long', maxChars: CM_MAX_CHARS }, 413, h);
+  const lang = LANG_NAME[body.lang] ? body.lang : 'en';
+  const clean = items.map((it) => ({
+    key: String(it.key).replace(/[^A-Za-z0-9_.#-]/g, '').slice(0, 60),
+    refNum: Number(it.refNum) || 0,
+    sentence: String(it.sentence).slice(0, 700),
+    reference: String(it.reference).slice(0, 300),
+  }));
+  const content = `Report language: ${LANG_NAME[lang]}.\n\n<items>\n${JSON.stringify(clean).replace(/<(\/?items\b)/gi, '‹$1')}\n</items>`;
+  const r = await callClaude(env, { system: CM_SYSTEM, content, effort: 'medium', maxTokens: 10000 });
+  if (r.error) return json(r.error, 502, h);
+  let parsed;
+  try { parsed = extractJson(r.text); } catch { return json({ error: 'model_output_invalid', detail: r.stop === 'max_tokens' ? 'max_tokens' : null }, 502, h); }
+  const keys = new Set(clean.map((x) => x.key));
+  const judgments = (Array.isArray(parsed.judgments) ? parsed.judgments : []).filter((j) => keys.has(j?.key)).slice(0, CM_MAX_ITEMS);
+  return json({ judgments, model: r.model, promptVersion: CM_PROMPT_VERSION, usage: r.usage }, 200, h);
 }

@@ -136,3 +136,53 @@ export function checkCausalLanguage(ms) {
   }
   return { findings };
 }
+
+// وصف كيفية جمع الأدبيات في المراجعة السردية. ليس شرط مجلة إلا إذا نص الدليل عليه،
+// لكنه من أكثر ما يطلبه المحكّمون في المراجعات السردية.
+const SEARCH_PATTERNS = [
+  /\b(?:pubmed|medline|embase|scopus|web of science|google scholar|cochrane|cinahl)\b/i,
+  /\b(?:search (?:strategy|terms|string)|literature search|searched? (?:the )?(?:databases?|literature))\b/i,
+  /\b(?:inclusion|eligibility|selection) criteria\b/i,
+  /\b(?:reference[- ]list|hand)[- ]?(?:screening|searching)\b/i,
+  /(?:بوبميد|قواعد\s+البيانات|استراتيجية\s+البحث|مصطلحات\s+البحث|معايير\s+(?:الاشتمال|الاختيار))/,
+];
+
+export function checkSearchStrategy(ms, { articleType }) {
+  const info = { applies: articleType === 'narrative_review', found: false, hits: [] };
+  const findings = [];
+  if (!info.applies) return { findings, info };
+
+  const searchable = ms.blocks.filter((b) => b.type === 'para' && b.text && b.section !== 'references');
+  for (const b of searchable) {
+    for (const re of SEARCH_PATTERNS) {
+      const m = re.exec(b.text);
+      if (m) { info.found = true; info.hits.push({ id: b.id, text: m[0] }); break; }
+    }
+    if (info.hits.length >= 3) break;
+  }
+  const scope = {
+    ar: 'بحثت في كل فقرات المخطوطة عدا قائمة المراجع عن ذكر قواعد بيانات أو استراتيجية بحث أو معايير اختيار أو فحص قوائم المراجع.',
+    en: 'Searched all manuscript paragraphs except the reference list for named databases, a search strategy, selection criteria, or reference-list screening.',
+  };
+  if (info.found) return { findings, info };
+
+  findings.push(makeFinding({
+    key: 'review:no_search_strategy', path: 'review', category: { ar: 'بنية المخطوطة', en: 'Manuscript structure' },
+    method: 'programmatic', status: 'recommendation', priority: 'medium',
+    title: { ar: 'لا يوجد وصف لكيفية جمع الأدبيات', en: 'No description of how the literature was assembled' },
+    fact: {
+      ar: 'لم يُعثر في المخطوطة على ذكر قواعد البيانات المستخدمة أو مصطلحات البحث أو مدته أو معايير اختيار المصادر.',
+      en: 'The manuscript does not mention the databases used, search terms, search period, or source-selection criteria.',
+    },
+    assessment: {
+      ar: 'المراجعة السردية لا يلزمها اتباع كل متطلبات المراجعة المنهجية، لكن المحكّمين يطلبون عادة فقرة موجزة تبيّن كيف جُمعت الأدلة، خصوصًا عند دمج أنواع دراسات مختلفة. هذا ليس شرطًا للمجلة إلا إذا نص عليه دليل المؤلفين.',
+      en: 'A narrative review need not meet every systematic-review requirement, but reviewers commonly ask for a short passage explaining how the evidence was assembled, especially when different study types are combined. This is not a journal requirement unless the author guidelines say so.',
+    },
+    action: {
+      ar: 'أضف فقرة موجزة تذكر قواعد البيانات، ومدة البحث، وأهم مصطلحاته، ومعايير الاختيار، وفحص قوائم المراجع، وكيف اختيرت أنواع الدراسات المختلفة. هذه بيانات يعرفها المؤلف ولا يمكن استنتاجها من الملف.',
+      en: 'Add a short passage naming the databases, the search period and main terms, the selection criteria, reference-list screening, and how different study types were chosen. These are author-held facts that cannot be inferred from the file.',
+    },
+    scope,
+  }));
+  return { findings, info };
+}

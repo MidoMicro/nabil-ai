@@ -8,7 +8,7 @@ import { checkFigures } from './checks/figures.js';
 import { checkRatios } from './checks/ratios.js';
 import { checkCitations } from './checks/citations.js';
 import { checkWordLimits } from './checks/wordcount.js';
-import { checkSections, checkDeclarations, checkCausalLanguage } from './checks/structure.js';
+import { checkSections, checkDeclarations, checkCausalLanguage, checkSearchStrategy } from './checks/structure.js';
 import { checkAiDirectedText } from './checks/ai-directed.js';
 import { checkHyphens } from './checks/hyphens.js';
 import { verifyAll } from './verify.js';
@@ -48,6 +48,7 @@ const CHECK_NAMES = {
   causal: { ar: 'اللغة السببية في الاستنتاج', en: 'Causal wording in conclusions' },
   ai_directed: { ar: 'نصوص موجّهة للذكاء الاصطناعي ونصوص مخفية', en: 'AI-directed and hidden text' },
   hyphens: { ar: 'كلمات مقطوعة بشرطة', en: 'Words split by a hyphen' },
+  search_strategy: { ar: 'وصف جمع الأدبيات (المراجعة السردية)', en: 'Literature-search description (narrative review)' },
   keywords: { ar: 'حد الكلمات المفتاحية', en: 'Keyword limit' },
   keywords_count: { ar: 'عدّ الكلمات المفتاحية', en: 'Keyword count' },
   word_limits: { ar: 'حدود عدد الكلمات (الملخص والنص)', en: 'Word limits (abstract and main text)' },
@@ -171,6 +172,11 @@ export async function runAnalysis({ manuscript, guidelines, template = null, opt
       const sec = run('sections', () => checkSections(ms, { articleType: options.articleType }));
       if (sec) { findings.push(...sec.findings); result.info.sections = sec.info; check('sections', 'done'); }
     } else check('sections', 'skipped', { reason: { ar: 'نوع المقال غير مدعوم بقواعد أقسام بعد.', en: 'No section rules for this article type yet.' } });
+
+    if (options.articleType === 'narrative_review') {
+      const ss = run('search_strategy', () => checkSearchStrategy(ms, { articleType: options.articleType }));
+      if (ss) { findings.push(...ss.findings); result.info.searchStrategy = ss.info; check('search_strategy', 'done', { scope: { ar: 'كل فقرات المخطوطة عدا قائمة المراجع', en: 'All manuscript paragraphs except the reference list' } }); }
+    }
 
     const cau = run('causal', () => checkCausalLanguage(ms));
     if (cau) { findings.push(...cau.findings); check('causal', 'done', { scope: { ar: 'خاتمة المقال وجزء الاستنتاج في الملخص؛ بحث عن أفعال سببية صريحة فقط', en: 'Conclusion section and abstract conclusion; explicit causal verbs only' } }); }

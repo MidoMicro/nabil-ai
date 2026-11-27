@@ -204,6 +204,8 @@ img.save(${JSON.stringify('PLACEHOLDER')})
     P('Keywords: prophylaxis; surgery; narrative review; infection'),
     H('Introduction'),
     P(fillTo('Prophylaxis practices differ across settings [1].', 300, 12)),
+    H('Literature search'),
+    P('PubMed and Scopus were searched for synthetic records published between 2010 and 2024, using the search terms "prophylaxis" and "abdominal surgery". Selection criteria were limited to synthetic placeholder records, and reference-list screening was applied to the included items.'),
     H('Current evidence'),
     P(fillTo('Synthetic trials compared regimens of different duration [2].', 300, 13)),
     H('Conclusion'),

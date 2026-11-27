@@ -8,6 +8,10 @@ import { prepareManuscript } from '../editor/prepare.js';
 import { changesLogBuffer } from '../report/changes-log.js';
 import { readDocx } from '../readers/docx.js';
 import { buildPacket, runContextual, sectionNames, translateFindings } from '../ai/contextual.js';
+import { buildCitationPairs } from '../engine/checks/citation-match.js';
+import { buildCiteMatchPacket, runCitationMatch } from '../ai/citation-match.js';
+import { readReferenceData } from '../engine/checks/reference-data.js';
+import { runReferenceCheck, CROSSREF_SOURCE } from '../net/crossref.js';
 import { verifyAll } from '../engine/verify.js';
 import { runCompare, COMPARE_VERSION } from '../engine/compare.js';
 import { runReplyDrafts } from '../ai/replies.js';
@@ -369,5 +373,131 @@ export async function draftRepliesFor(projectId, runId, { provider, lang, demo, 
 export async function setDraftDecision(runId, id, decision) {
   const run = await db.get('runs', runId);
   if (run?.compare?.drafts?.[id]?.ok) { run.compare.drafts[id].decision = decision; await db.put('runs', run); }
+  return run;
+}
+
+/** ملخص ما سيُرسل لفحص تطابق الاستشهادات (لا يرسل شيئًا). */
+export async function citationMatchPreview(projectId, runId) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  const map = await manuscriptMapFor(p, run);
+  const { pairs, info } = buildCitationPairs(map);
+  const packet = buildCiteMatchPacket(pairs);
+  return { pairs: pairs.length, sent: packet.items.length, chars: packet.chars, truncated: packet.truncated, info, fileName: map.fileName, version: map.version };
+}
+
+/**
+ * فحص تطابق الاستشهاد مع المرجع. لا يُنتج حالة «مطابق» أبدًا: كل ملاحظة «يحتاج تحققًا».
+ * أي تشغيل سابق لهذا الفحص على نفس التشغيل يُستبدل.
+ */
+export async function runCitationMatchFor(projectId, runId, { provider, lang, demo }) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  const map = await manuscriptMapFor(p, run);
+  const base = run.findings.filter((f) => !String(f.key).startsWith('review:citation_mismatch:'));
+  const checks = run.checks.filter((c) => c.id !== 'citation_match');
+  const name = { ar: 'تطابق الاستشهاد مع المرجع', en: 'Citation–reference match' };
+  const startedAt = new Date().toISOString();
+  const { pairs, info } = buildCitationPairs(map);
+  try {
+    if (!pairs.length) {
+      checks.push({ id: 'citation_match', name, status: 'skipped', reason: {
+        ar: 'لم يُعثر على إحالات رقمية مرتبطة بمراجع في القائمة. نمط مؤلف-سنة غير مدعوم في هذا الفحص.',
+        en: 'No numeric citations linked to list references were found. Author–year style is not supported by this check.' } });
+      run.checks = checks; run.findings = base;
+      run.citationMatch = { at: startedAt, demo: !!demo, pairs: 0, info };
+      await db.put('runs', run);
+      return run;
+    }
+    const r = await runCitationMatch({ pairs, ms: map, provider, lang });
+    const { verified, rejected: badEv } = verifyAll(r.findings, { manuscript: map });
+    const scope = {
+      ar: `فُحص ${r.packet.items.length} زوجًا من ${pairs.length} (جملة ← مرجع) في ${info.references} مرجعًا، من الإصدار ${map.version}.${r.packet.truncated ? ` لم يُرسل لضيق الحجم: ${r.packet.omitted.length} زوجًا.` : ''} الحكم على بيانات المرجع في القائمة فقط، لا على نص المقال المرجعي.`,
+      en: `Checked ${r.packet.items.length} of ${pairs.length} (sentence → reference) pairs across ${info.references} references, from version ${map.version}.${r.packet.truncated ? ` Not sent (size limit): ${r.packet.omitted.length} pair(s).` : ''} Judged on the reference entry in the list only, not on the cited article's text.`,
+    };
+    checks.push({ id: 'citation_match', name, status: r.packet.truncated ? 'partial' : 'done', scope,
+      reason: demo
+        ? { ar: 'معاينة تجريبية: الأزواج تُبنى برمجيًا ولا يصدر أي حكم بدون ذكاء اصطناعي.', en: 'Demo preview: pairs are built programmatically and no judgement is produced without AI.' }
+        : (r.packet.truncated ? { ar: 'جزء من الأزواج لم يُفحص؛ غياب ملاحظة فيه لا يعني صحة الإسناد.', en: 'Some pairs were not checked; no finding there does not mean the citation is right.' } : null) });
+    run.findings = [...base, ...verified];
+    run.checks = checks;
+    run.citationMatch = {
+      at: startedAt, demo: !!demo, model: r.model, promptVersion: r.promptVersion, usage: r.usage,
+      fileName: map.fileName, version: map.version, pairs: pairs.length, sent: r.packet.items.length,
+      info, accepted: verified.length,
+      rejected: [...r.rejected, ...badEv.map((x) => ({ key: x.finding.key, reasons: x.problems }))],
+    };
+    run.contexts = run.contexts || {};
+    for (const f of verified) for (const e of f.evidence) if (map.units[e.unitId]) run.contexts[`manuscript:${e.unitId}`] = map.units[e.unitId].text;
+    if (!demo) run.model = r.model;
+  } catch (e) {
+    checks.push({ id: 'citation_match', name, status: 'failed', reason: { ar: `تعذر فحص تطابق الاستشهادات (${e.code || e.message}). هذا لا يعني أن الإسناد صحيح.`, en: `Citation–reference check failed (${e.code || e.message}). This does not mean the citations are correct.` } });
+    run.checks = checks; run.findings = base;
+    run.citationMatch = { at: startedAt, demo: !!demo, failed: e.code || e.message };
+    await db.put('runs', run);
+    throw e;
+  }
+  await db.put('runs', run);
+  return run;
+}
+
+/** ملخص ما سيُطلب من Crossref (لا يتصل بشيء). */
+export async function referenceCheckPreview(projectId, runId) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  const map = await manuscriptMapFor(p, run);
+  const { items, info } = readReferenceData(map);
+  return { ...info, source: CROSSREF_SOURCE, fileName: map.fileName, version: map.version, sample: items.filter((x) => x.doi).slice(0, 3).map((x) => x.doi) };
+}
+
+/**
+ * التحقق الخارجي من بيانات المراجع. يتصل بـ Crossref، فلا يعمل إلا بطلب صريح من المستخدم.
+ * يتحقق من بيانات المرجع فقط، لا من دعمه للادعاء.
+ */
+export async function runReferenceCheckFor(projectId, runId, { onProgress = null } = {}) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  const map = await manuscriptMapFor(p, run);
+  const base = run.findings.filter((f) => !String(f.key).startsWith('review:ref_doi_') && !String(f.key).startsWith('review:ref_data_'));
+  const checks = run.checks.filter((c) => c.id !== 'reference_data');
+  const name = { ar: 'بيانات المراجع مقابل Crossref', en: 'Reference data vs Crossref' };
+  const startedAt = new Date().toISOString();
+  try {
+    const { items, info } = readReferenceData(map);
+    if (!info.withDoi) {
+      checks.push({ id: 'reference_data', name, status: 'skipped', reason: {
+        ar: `لا يحمل أي مرجع من ${info.references} معرّف DOI، فلا شيء يمكن التحقق منه خارجيًا.`,
+        en: `None of the ${info.references} references carries a DOI, so there is nothing to verify externally.` } });
+      run.checks = checks; run.findings = base;
+      run.referenceCheck = { at: startedAt, info };
+      await db.put('runs', run);
+      return run;
+    }
+    const r = await runReferenceCheck({ items, ms: map, onProgress });
+    const { verified, rejected: badEv } = verifyAll(r.findings, { manuscript: map });
+    const sum = r.summary;
+    const scope = {
+      ar: `طُلبت سجلات ${sum.checked} مرجعًا من أصل ${sum.total} من ${r.source}، تاريخ الاطلاع ${r.retrievedAt}. ${sum.withoutDoi} مرجعًا بلا DOI لم يُفحص. تعذر الوصول: ${sum.unreachable}. يتحقق الفحص من بيانات المرجع فقط، لا من دعمه للادعاء.`,
+      en: `Records for ${sum.checked} of ${sum.total} references requested from ${r.source}, retrieved ${r.retrievedAt}. ${sum.withoutDoi} reference(s) without a DOI were not checked. Unreachable: ${sum.unreachable}. The check verifies the reference entry only, not whether it supports the claim.`,
+    };
+    checks.push({ id: 'reference_data', name, status: sum.unreachable || sum.withoutDoi ? 'partial' : 'done', scope,
+      reason: sum.unreachable ? { ar: `${sum.unreachable} مرجعًا لم يُفحص لتعذر الاتصال؛ هذا لا يعني أن بياناته صحيحة.`, en: `${sum.unreachable} reference(s) were not checked because of connection failures; that does not mean their data is correct.` } : null });
+    run.findings = [...base, ...verified];
+    run.checks = checks;
+    run.referenceCheck = {
+      at: startedAt, source: r.source, retrievedAt: r.retrievedAt, summary: sum, info,
+      fileName: map.fileName, version: map.version, accepted: verified.length,
+      rejected: badEv.map((x) => ({ key: x.finding.key, reasons: x.problems })),
+    };
+    run.contexts = run.contexts || {};
+    for (const f of verified) for (const e of f.evidence) if (map.units[e.unitId]) run.contexts[`manuscript:${e.unitId}`] = map.units[e.unitId].text;
+  } catch (e) {
+    checks.push({ id: 'reference_data', name, status: 'failed', reason: { ar: `تعذر التحقق من بيانات المراجع (${e.code || e.message}). هذا لا يعني أن بيانات المراجع صحيحة.`, en: `Reference data check failed (${e.code || e.message}). This does not mean the reference data is correct.` } });
+    run.checks = checks; run.findings = base;
+    run.referenceCheck = { at: startedAt, failed: e.code || e.message };
+    await db.put('runs', run);
+    throw e;
+  }
+  await db.put('runs', run);
   return run;
 }

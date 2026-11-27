@@ -91,3 +91,33 @@ describe('قائمة المراجع لا تشمل إخلاء مسؤولية ال
     expect(r.findings.some((f) => /غير مستشهد/.test(f.title.ar))).toBe(false);
   });
 });
+
+describe('تصنيف العناوين المرقّمة', () => {
+  it('العنوان 3.3 لا يُعرض تحت القسم 2', async () => {
+    const { headingNumber } = await import('../src/readers/sections.js');
+    expect(headingNumber('2.4. Adaptive Immunity')).toEqual([2, 4]);
+    expect(headingNumber('Methods')).toBeNull();
+  });
+});
+
+describe('وصف جمع الأدبيات في المراجعة السردية', () => {
+  it('يُنبّه عند غيابه ولا يُنبّه عند وجوده', async () => {
+    const { checkSearchStrategy } = await import('../src/engine/checks/structure.js');
+    const without = checkSearchStrategy(fakeMap([{ text: 'This narrative review summarises what is known about the virus.' }]), { articleType: 'narrative_review' });
+    expect(without.findings).toHaveLength(1);
+    expect(without.findings[0].status).toBe('recommendation');
+
+    const withIt = checkSearchStrategy(fakeMap([
+      { text: 'This narrative review summarises what is known about the virus.' },
+      { text: 'PubMed and Embase were searched between 2010 and 2026 using the listed search terms.' },
+    ]), { articleType: 'narrative_review' });
+    expect(withIt.findings).toHaveLength(0);
+  });
+
+  it('لا ينطبق على البحث الأصلي', async () => {
+    const { checkSearchStrategy } = await import('../src/engine/checks/structure.js');
+    const r = checkSearchStrategy(fakeMap([{ text: 'We enrolled 100 participants.' }]), { articleType: 'original' });
+    expect(r.findings).toHaveLength(0);
+    expect(r.info.applies).toBe(false);
+  });
+});

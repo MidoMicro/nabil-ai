@@ -1,7 +1,7 @@
 // قارئ DOCX: يبني «خريطة أدلة» بمعرفات ثابتة لكل فقرة وجدول وخلية، مع تسجيل ما لا يدعمه القارئ.
 import { DOMParser } from '@xmldom/xmldom';
 import { openDocxSafely } from './guard.js';
-import { classifyHeading, isAbstractSub, inlineLead, SECTION_TITLES } from './sections.js';
+import { classifyHeading, isAbstractSub, inlineLead, headingNumber, SECTION_TITLES } from './sections.js';
 import { normalizeSpace } from '../core/text.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -151,6 +151,7 @@ export async function readDocx(buf, { fileName = 'manuscript.docx', version = 1 
   let section = 'front';
   let sectionLabel = SECTION_TITLES.front.en;
   let sub = null;
+  let sectionNum = null; // ترقيم عنوان القسم الحالي، لمعرفة ما إذا كان العنوان التالي شقيقًا أم فرعيًا
   const paraCountInSection = {};
   let pIndex = 0;
   let tIndex = 0;
@@ -204,10 +205,16 @@ export async function readDocx(buf, { fileName = 'manuscript.docx', version = 1 
         section = known;
         sectionLabel = info.text.replace(/[:：]\s*$/, '');
         sub = null;
+        sectionNum = headingNumber(info.text);
         isHeading = true;
       } else if (headingByStyle && info.text.length <= 120) {
-        // عنوان غير معروف: يبقى قسمًا فرعيًا للقسم الحالي ما لم نكن في البداية
-        if (section === 'abstract') { section = 'body'; sectionLabel = info.text; sub = null; }
+        // عنوان غير معروف. الترقيم الهرمي يحدد المستوى: «2.4» بعد «1.1» عنوان شقيق لا فرعي،
+        // وإلا ظهر موضع الدليل مضللًا مثل «1.1 Methods › 2.4 Adaptive Immunity».
+        const num = headingNumber(info.text);
+        // شقيق أو أعلى: نفس العمق أو أقل، أو ينتمي إلى فرع أول مختلف (3.3 ليست تحت 2).
+        const sibling = num && sectionNum && (num.length <= sectionNum.length || num[0] !== sectionNum[0]);
+        if (section === 'abstract') { section = 'body'; sectionLabel = info.text; sub = null; sectionNum = num; }
+        else if (sibling || (num && num.length === 1)) { section = 'body'; sectionLabel = info.text; sub = null; sectionNum = num; }
         else sub = info.text;
         isHeading = true;
       } else if (lead && (lead.key === 'abstract' || lead.key === 'keywords')) {

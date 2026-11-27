@@ -34,6 +34,14 @@ export function classifyHeading(text) {
   return null;
 }
 
+
+/** رقم العنوان الهرمي في بدايته: «2.4.» ← [2,4]. يُستعمل لمعرفة مستوى العنوان. */
+export function headingNumber(text) {
+  const m = /^\s*(\d+(?:\.\d+)*)\s*[.)\-–—:]?\s+\S/.exec(String(text || ''));
+  if (!m) return null;
+  return m[1].split('.').map(Number);
+}
+
 export function isAbstractSub(text) {
   return ABSTRACT_SUB.test(cleanHeadingText(text));
 }
