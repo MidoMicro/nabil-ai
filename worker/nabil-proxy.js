@@ -12,7 +12,7 @@
 
 const MAX_SENTENCES = 60;
 const MAX_CHARS = 8000;
-const PROMPT_VERSION = 'academic-style-1.0';
+const PROMPT_VERSION = 'academic-style-1.1';
 
 const SYSTEM = `You are an academic copy-editor for scientific manuscripts (medicine and health sciences).
 Task: improve clarity, flow and natural academic style of the given sentences, in the SAME language as each sentence (Arabic stays Arabic, English stays English).
@@ -99,8 +99,9 @@ export default {
         headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
         body: JSON.stringify({
           model,
-          max_tokens: 4000,
-          temperature: 0.3,
+          max_tokens: 8000,
+          // النماذج الحديثة ترفض temperature/top_p؛ نستخدم مستوى جهد منخفض لتقليل التكلفة والزمن
+          output_config: { effort: 'low' },
           system: SYSTEM,
           messages: [{ role: 'user', content: `${MODES[mode]}${target}\n\n<document>\n${doc}\n</document>` }],
         }),
@@ -110,7 +111,10 @@ export default {
     }
     if (!res.ok) {
       const code = res.status === 401 ? 'upstream_auth' : res.status === 429 ? 'rate_limited' : res.status === 400 ? 'upstream_bad_request' : 'upstream_error';
-      return json({ error: code, status: res.status }, 502, h);
+      // رسالة المزود للتشخيص فقط (لا تحتوي نص المخطوطة)
+      let detail = null;
+      try { const e = await res.json(); detail = String(e?.error?.message || '').slice(0, 300); } catch { /* */ }
+      return json({ error: code, status: res.status, detail }, 502, h);
     }
     const data = await res.json();
     const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');

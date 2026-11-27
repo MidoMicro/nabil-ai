@@ -112,7 +112,7 @@ export function proxyProvider({ url, accessCode }) {
       });
     } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || `http_${res.status}`), { code: data.error || `http_${res.status}` });
+    if (!res.ok) throw Object.assign(new Error(data.detail ? `${data.error}: ${data.detail}` : data.error || `http_${res.status}`), { code: data.error || `http_${res.status}`, detail: data.detail || null });
     return data;
   };
 }

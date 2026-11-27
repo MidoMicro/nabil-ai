@@ -33,7 +33,7 @@ const S = {
     honest: 'الهدف وضوح ودقة الصياغة، وليس إخفاء استخدام الذكاء الاصطناعي. كثير من المجلات تشترط الإفصاح عنه.',
     consentTitle: 'قبل إرسال النص', consentBody: 'سيُرسل النص الذي اخترته فقط إلى خدمة Claude API من Anthropic عبر خادمك الوسيط، لاقتراح صياغة. تنطبق سياسة المزود في الاحتفاظ بالبيانات واستخدامها. لا ترسل بيانات مرضى أو معلومات تعريفية.',
     consentOk: 'موافق، أرسل', consentCancel: 'إلغاء',
-    errors: { bad_access_code: 'رمز الدخول غير صحيح.', origin_not_allowed: 'هذا الموقع غير مسموح في إعدادات الخادم الوسيط.', not_configured: 'الخادم الوسيط لم يُضبط بعد (المفتاح أو الرمز).', too_long: 'النص أطول من المسموح.', rate_limited: 'ضغط مؤقت على الخدمة؛ حاول بعد قليل.', upstream_auth: 'مفتاح Claude API غير صالح في الخادم الوسيط.', model_output_invalid: 'رد النموذج غير صالح؛ أعد المحاولة.', network: 'تعذر الاتصال بالخادم الوسيط.' },
+    errors: { bad_access_code: 'رمز الدخول غير صحيح.', origin_not_allowed: 'هذا الموقع غير مسموح في إعدادات الخادم الوسيط.', not_configured: 'الخادم الوسيط لم يُضبط بعد (المفتاح أو الرمز).', too_long: 'النص أطول من المسموح.', rate_limited: 'ضغط مؤقت على الخدمة؛ حاول بعد قليل.', upstream_auth: 'مفتاح Claude API غير صالح في الخادم الوسيط.', upstream_bad_request: 'رفض Claude API الطلب.', model_output_invalid: 'رد النموذج غير صالح؛ أعد المحاولة.', network: 'تعذر الاتصال بالخادم الوسيط.' },
     setTitle: 'الإعدادات — الاتصال بالذكاء الاصطناعي', setIntro: 'المفتاح لا يُكتب هنا أبدًا. المفتاح محفوظ في خادمك الوسيط (Cloudflare). هنا فقط عنوان الخادم ورمز الدخول الخاص بك.',
     proxyUrl: 'عنوان الخادم الوسيط', accessCode: 'رمز الدخول', save: 'حفظ', test: 'اختبار الاتصال', clearConn: 'إلغاء الاتصال',
     saved: 'حُفظت الإعدادات.', testOk: 'الخادم يعمل ومضبوط.', testBad: 'الخادم يعمل لكنه غير مضبوط بالكامل.', testFail: 'تعذر الوصول للخادم.',
@@ -56,7 +56,7 @@ const S = {
     honest: 'The goal is clear, accurate wording — not hiding AI use. Many journals require disclosing it.',
     consentTitle: 'Before sending', consentBody: 'Only the text you selected will be sent to Anthropic’s Claude API through your proxy, to suggest wording. The provider’s data retention and use policy applies. Do not send patient data or identifying information.',
     consentOk: 'Agree and send', consentCancel: 'Cancel',
-    errors: { bad_access_code: 'Wrong access code.', origin_not_allowed: 'This site is not allowed in the proxy settings.', not_configured: 'The proxy is not configured yet (key or code).', too_long: 'Text is too long.', rate_limited: 'Service busy; try again shortly.', upstream_auth: 'The Claude API key in the proxy is invalid.', model_output_invalid: 'Invalid model response; try again.', network: 'Could not reach the proxy.' },
+    errors: { bad_access_code: 'Wrong access code.', origin_not_allowed: 'This site is not allowed in the proxy settings.', not_configured: 'The proxy is not configured yet (key or code).', too_long: 'Text is too long.', rate_limited: 'Service busy; try again shortly.', upstream_auth: 'The Claude API key in the proxy is invalid.', upstream_bad_request: 'The Claude API rejected the request.', model_output_invalid: 'Invalid model response; try again.', network: 'Could not reach the proxy.' },
     setTitle: 'Settings — AI connection', setIntro: 'The API key is never entered here. It lives in your proxy (Cloudflare). Here you only set the proxy address and your access code.',
     proxyUrl: 'Proxy URL', accessCode: 'Access code', save: 'Save', test: 'Test connection', clearConn: 'Disconnect',
     saved: 'Settings saved.', testOk: 'Proxy is up and configured.', testBad: 'Proxy is up but not fully configured.', testFail: 'Could not reach the proxy.',
@@ -87,7 +87,7 @@ export function ensureConsent() {
   });
 }
 
-export function errorText(e) { return A('errors')[e?.code] || e?.message || 'error'; }
+export function errorText(e) { const base = A('errors')[e?.code] || e?.message || 'error'; return e?.detail && A('errors')[e?.code] ? `${base} (${e.detail})` : base; }
 
 /** اقتراح لجملة واحدة (يُستخدم في خطة التعديل). */
 export async function suggestForSentence(text) {
