@@ -1,0 +1,66 @@
+// التعرف على عناوين الأقسام (عربي/إنجليزي) وبناء مسار القسم لكل فقرة.
+
+const MAIN = [
+  ['abstract', /^(abstract|summary|structured abstract|الملخص|المستخلص|ملخص البحث|ملخص)$/i],
+  ['keywords', /^(key\s*words?|keywords|index terms|الكلمات المفتاحية|كلمات مفتاحية|الكلمات الدالة)$/i],
+  ['introduction', /^(introduction|background|المقدمة|مقدمة|الخلفية)$/i],
+  ['methods', /^(methods?|materials and methods|methodology|patients and methods|study design|المنهجية|الطرق|المواد والطرق|طرق البحث|منهجية البحث|الطريقة)$/i],
+  ['results', /^(results|findings|النتائج)$/i],
+  ['discussion', /^(discussion|المناقشة|مناقشة)$/i],
+  ['conclusion', /^(conclusions?|concluding remarks|الخاتمة|الاستنتاجات?|الخلاصة)$/i],
+  ['references', /^(references|bibliography|literature cited|المراجع|قائمة المراجع|المصادر)$/i],
+  ['acknowledgements', /^(acknowledge?ments?|الشكر والتقدير|شكر وتقدير)$/i],
+  ['funding', /^(funding|التمويل)$/i],
+  ['conflicts', /^(conflicts? of interest|competing interests?|declaration of interests?|تضارب المصالح)$/i],
+  ['declarations', /^(declarations?|ethics( statement| approval)?|الإقرارات|الموافقة الأخلاقية)$/i],
+  ['figure_legends', /^(figure legends|figure captions|legends|تسميات الأشكال)$/i],
+  ['tables', /^(tables|الجداول)$/i],
+];
+
+// عناوين فرعية تظهر داخل الملخص المنظم ولا تنهيه
+const ABSTRACT_SUB = /^(background|objectives?|aims?|purpose|introduction|methods?|design|setting|results|findings|conclusions?|interpretation|الخلفية|الهدف|الأهداف|المقدمة|الطرق|المنهجية|النتائج|الخاتمة|الاستنتاج|الاستنتاجات)$/i;
+
+export function cleanHeadingText(t) {
+  return (t || '')
+    .replace(/^\s*(?:\d+(?:\.\d+)*|[IVX]+|[٠-٩]+)[.)\-–—]?\s+/, '')
+    .replace(/[:：.\s]+$/, '')
+    .trim();
+}
+
+export function classifyHeading(text) {
+  const t = cleanHeadingText(text);
+  if (!t || t.length > 60) return null;
+  for (const [key, re] of MAIN) if (re.test(t)) return key;
+  return null;
+}
+
+export function isAbstractSub(text) {
+  return ABSTRACT_SUB.test(cleanHeadingText(text));
+}
+
+/** فقرة تبدأ بعنوان مضمّن مثل "Abstract: ..." أو "Keywords: ...". */
+export function inlineLead(text) {
+  const m = /^\s*([A-Za-z؀-ۿ ]{3,30}?)\s*[:：]\s*(\S.*)$/s.exec(text || '');
+  if (!m) return null;
+  const key = classifyHeading(m[1]);
+  if (!key) return null;
+  return { key, label: m[1].trim(), rest: m[2] };
+}
+
+export const SECTION_TITLES = {
+  abstract: { ar: 'الملخص', en: 'Abstract' },
+  keywords: { ar: 'الكلمات المفتاحية', en: 'Keywords' },
+  introduction: { ar: 'المقدمة', en: 'Introduction' },
+  methods: { ar: 'الطرق', en: 'Methods' },
+  results: { ar: 'النتائج', en: 'Results' },
+  discussion: { ar: 'المناقشة', en: 'Discussion' },
+  conclusion: { ar: 'الخاتمة', en: 'Conclusion' },
+  references: { ar: 'المراجع', en: 'References' },
+  acknowledgements: { ar: 'الشكر', en: 'Acknowledgements' },
+  funding: { ar: 'التمويل', en: 'Funding' },
+  conflicts: { ar: 'تضارب المصالح', en: 'Conflicts of interest' },
+  declarations: { ar: 'الإقرارات', en: 'Declarations' },
+  figure_legends: { ar: 'تسميات الأشكال', en: 'Figure legends' },
+  tables: { ar: 'الجداول', en: 'Tables' },
+  front: { ar: 'بداية المستند', en: 'Front matter' },
+};

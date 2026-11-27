@@ -1,0 +1,123 @@
+// منطق المشاريع: إنشاء، رفع إصدارات، تشغيل، متابعة. مصدر الحقيقة هو قاعدة البيانات المحلية لا واجهة العرض.
+import * as db from '../store/db.js';
+import { sha256Hex, uid } from '../core/text.js';
+import { sniffType, checkSize, FileRejected } from '../readers/guard.js';
+import { runAnalysis } from '../engine/run.js';
+
+let pdfjsPromise = null;
+async function getPdfjs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = (async () => {
+      const pdfjs = await import('pdfjs-dist');
+      const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
+      pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+      return pdfjs;
+    })();
+  }
+  return pdfjsPromise;
+}
+
+export async function listProjects() {
+  return (await db.all('projects')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+export const getProject = (id) => db.get('projects', id);
+
+export async function createProject({ name, journal, articleType, reportLang, path, synthetic = false }) {
+  const now = new Date().toISOString();
+  const p = {
+    id: uid('prj'), name: name.trim(), journal: (journal || '').trim(), articleType, reportLang, path, synthetic,
+    createdAt: now, updatedAt: now, files: { manuscript: [], guidelines: [] }, followUps: {}, runIds: [],
+  };
+  await db.put('projects', p);
+  return p;
+}
+
+export async function updateProject(p) {
+  p.updatedAt = new Date().toISOString();
+  await db.put('projects', p);
+}
+
+/** يضيف إصدارًا جديدًا لملف؛ الإصدارات السابقة والتقارير المرتبطة بها تبقى كما هي. */
+export async function addFile(projectId, role, { name, data }) {
+  checkSize(data.byteLength);
+  const kind = sniffType(new Uint8Array(data.slice(0, 8)));
+  if (role === 'manuscript' && kind !== 'zip') {
+    throw new FileRejected('bad_type', kind === 'ole' ? 'صيغة ‎.doc القديمة غير مدعومة. احفظ المخطوطة بصيغة ‎.docx.' : 'المخطوطة يجب أن تكون ملف Word بصيغة DOCX.', 'Manuscript must be DOCX');
+  }
+  if (role === 'guidelines' && kind !== 'zip' && kind !== 'pdf') {
+    throw new FileRejected('bad_type', 'دليل المؤلفين يجب أن يكون PDF أو DOCX.', 'Guidelines must be PDF or DOCX');
+  }
+  const p = await getProject(projectId);
+  const list = p.files[role];
+  const version = (list.at(-1)?.version || 0) + 1;
+  const fileId = uid('file');
+  const sha256 = await sha256Hex(data);
+  await db.put('files', { id: fileId, projectId, role, version, name, data });
+  list.push({ fileId, version, name, sha256, bytes: data.byteLength, kind: kind === 'pdf' ? 'pdf' : 'docx', uploadedAt: new Date().toISOString() });
+  await updateProject(p);
+  return { version, sha256 };
+}
+
+export function activeFile(p, role) { return p.files[role].at(-1) || null; }
+
+export async function runProject(projectId, path) {
+  const p = await getProject(projectId);
+  const m = activeFile(p, 'manuscript');
+  if (!m) throw new Error('ارفع المخطوطة أولًا.');
+  const g = activeFile(p, 'guidelines');
+  const mData = await db.get('files', m.fileId);
+  const gData = g && (path === 'journal' || path === 'both') ? await db.get('files', g.fileId) : null;
+  const needsPdf = gData && g.kind === 'pdf';
+  const result = await runAnalysis({
+    manuscript: { buf: mData.data, fileName: m.name, version: m.version, sha256: m.sha256 },
+    guidelines: gData ? { buf: gData.data, fileName: g.name, version: g.version, sha256: g.sha256 } : null,
+    options: { path, articleType: p.articleType, reportLang: p.reportLang, journalName: p.journal },
+    pdfjs: needsPdf ? await getPdfjs() : null,
+    pdfOptions: { standardFontDataUrl: new URL('pdfjs/standard_fonts/', location.href).href },
+  });
+  const run = { id: uid('run'), projectId, ...result, fileVersions: { manuscript: m.version, guidelines: gData ? g.version : null } };
+  await db.put('runs', run);
+  const fresh = await getProject(projectId);
+  fresh.runIds.push(run.id);
+  fresh.path = path;
+  await updateProject(fresh);
+  return run;
+}
+
+export async function getRuns(projectId) {
+  return (await db.byProject('runs', projectId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function setFollowUp(projectId, key, patch) {
+  const p = await getProject(projectId);
+  p.followUps[key] = { ...(p.followUps[key] || {}), ...patch, updatedAt: new Date().toISOString() };
+  await updateProject(p);
+  return p;
+}
+
+/** هل آخر تشغيل يخص الإصدارات الحالية؟ */
+export function staleness(p, run) {
+  if (!run) return null;
+  const out = [];
+  const m = activeFile(p, 'manuscript');
+  const g = activeFile(p, 'guidelines');
+  if (m && run.fileVersions.manuscript !== m.version) out.push(`المخطوطة (الإصدار ${m.version})`);
+  if (g && run.fileVersions.guidelines != null && run.fileVersions.guidelines !== g.version) out.push(`دليل المؤلفين (الإصدار ${g.version})`);
+  if (g && run.fileVersions.guidelines == null && (run.options.path !== 'review')) out.push(`دليل المؤلفين (الإصدار ${g.version})`);
+  return out.length ? out : null;
+}
+
+export async function fetchSample(name) {
+  const res = await fetch(`samples/${name}`).catch(() => null);
+  if (res?.ok) return { name, data: await res.arrayBuffer() };
+  // بعض الاستضافات لا تقدم ملفات DOCX؛ نسخة JSON مشفرة Base64 من نفس الملف
+  const alt = await fetch(`samples/${name}.json`).catch(() => null);
+  if (!alt?.ok) throw new Error('تعذر تحميل الملف الاصطناعي.');
+  const { base64 } = await alt.json();
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { name, data: bytes.buffer };
+}
+
+export { db };
