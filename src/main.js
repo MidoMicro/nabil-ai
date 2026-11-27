@@ -10,7 +10,7 @@ import { academicView, settingsView } from './ui/academic-view.js';
 import { contextualCard, translateBanner } from './ui/contextual-view.js';
 import { compareView } from './ui/compare-view.js';
 
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.7.1';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();

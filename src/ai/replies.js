@@ -3,7 +3,7 @@
 // لا أرقام أو أشكال أو جداول من خارج المصادر المرسلة، واقتراح تعديل المخطوطة يقتبس نصًا موجودًا حرفيًا.
 import { normalizeSpace, normalizeDigits, contentTokens } from '../core/text.js';
 
-export const REPLY_PROMPT_VERSION = 'reply-drafts-1.0';
+export const REPLY_PROMPT_VERSION = 'reply-drafts-1.1';
 const MAX_UNITS_PER_ROW = 3;
 const MAX_UNIT_CHARS = 900;
 export const MAX_REPLY_PACKET = 24000;
@@ -17,7 +17,7 @@ export const DONE_CLAIM = /\b(?:we|authors?)\s+(?:have\s+|had\s+)?(?:now\s+)?(co
 const FIG_TAB = /\b(fig(?:ure)?s?\.?|tables?)\s*(\d+)|(الشكل|شكل|الجدول|جدول)\s*(?:رقم\s*)?(\d+)/gi;
 
 /** المواضع الأقرب لكل تعليق من النسخة المعدلة (حتى 3) + موضع التعديل المتحقق منه. */
-export function buildReplyPacket(rows, B, { maxChars = MAX_REPLY_PACKET } = {}) {
+export function buildReplyPacket(rows, B, { maxChars = MAX_REPLY_PACKET, replyLang = 'auto' } = {}) {
   const units = Object.values(B.units).filter((u) => u.kind === 'para' && u.section !== 'references' && u.text.length > 20);
   let chars = 0; const out = []; const omitted = [];
   for (const r of rows) {
@@ -25,7 +25,8 @@ export function buildReplyPacket(rows, B, { maxChars = MAX_REPLY_PACKET } = {}) 
     const ranked = units.map((u) => ({ u, s: jacc(kw, contentTokens(u.text)) })).filter((x) => x.s > 0.04).sort((a, b) => b.s - a.s).slice(0, MAX_UNITS_PER_ROW).map((x) => x.u);
     if (r.location && B.units[r.location.unitId] && !ranked.some((u) => u.id === r.location.unitId)) ranked.unshift(B.units[r.location.unitId]);
     const ctx = ranked.slice(0, MAX_UNITS_PER_ROW + 1).map((u) => ({ id: u.id, label: u.label.en, text: u.text.slice(0, MAX_UNIT_CHARS) }));
-    const item = { id: r.id, comment: r.comment, authorReply: r.response || '', status: r.status, statusReason: r.reason.en, location: r.location ? r.location.label.en : null, context: ctx };
+    const replyLanguage = replyLang === 'ar' || replyLang === 'en' ? replyLang : (/[\u0600-\u06FF]/.test(r.comment) ? 'ar' : 'en');
+    const item = { id: r.id, replyLanguage, comment: r.comment, authorReply: r.response || '', status: r.status, statusReason: r.reason.en, location: r.location ? r.location.label.en : null, context: ctx };
     const size = JSON.stringify(item).length;
     if (chars + size > maxChars) { omitted.push(r.id); continue; }
     chars += size; out.push(item);
@@ -42,6 +43,9 @@ export function verifyDraft(item, draft, { figsB, figsA }) {
   const have = new Set(numsOf(sources));
   const extraNums = (s) => [...new Set(numsOf(s))].filter((n) => !have.has(n));
   if (item.status !== 'verified_edit' && DONE_CLAIM.test(reply)) reasons.push('claims_unverified_action');
+  // لغة الرد: خطاب الرد يُرسل للمجلة بلغة التعليقات عادة
+  const letters = reply.replace(/[^\p{L}]/gu, ''); const ar = (reply.match(/[\u0600-\u06FF]/g) || []).length;
+  if (letters.length >= 10 && item.replyLanguage && ((item.replyLanguage === 'en' && ar / letters.length > 0.3) || (item.replyLanguage === 'ar' && ar / letters.length < 0.3))) reasons.push(`wrong_language:${item.replyLanguage}`);
   const bad = extraNums(reply); if (bad.length) reasons.push(`number_not_in_sources:${bad.join(',')}`);
   for (const m of reply.matchAll(FIG_TAB)) {
     const isTab = /tab|جدول/i.test(m[1] || m[3]); const n = Number(m[2] || m[4]);
@@ -102,8 +106,8 @@ function inventorySets(map) {
 }
 
 /** تشغيل كامل: حزمة ← مزود (محاولتان عند رد غير صالح) ← تحقق كل مسودة. */
-export async function runReplyDrafts({ rows, A, B, provider, lang = 'en', maxAttempts = 2 }) {
-  const packet = buildReplyPacket(rows, B);
+export async function runReplyDrafts({ rows, A, B, provider, lang = 'en', replyLang = 'auto', maxAttempts = 2 }) {
+  const packet = buildReplyPacket(rows, B, { replyLang });
   if (!packet.items.length) return { packet, drafts: {}, model: null, promptVersion: null };
   let out; let n = 0; let err;
   while (n < maxAttempts) { n++; try { out = await provider({ items: packet.items, lang }); break; } catch (e) { err = e; if (e.code !== 'model_output_invalid') throw e; } }
