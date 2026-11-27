@@ -342,6 +342,7 @@ function projectPanel(p, runs, run) {
       ['p2-guidelines.pdf', 'guidelines', ar ? 'المرحلة 2: دليل بشروط حسب النوع' : 'Phase 2: type-specific guidelines'],
       ['p2-template.docx', 'template', ar ? 'المرحلة 2: قالب متعارض' : 'Phase 2: conflicting template'],
       ['ctx-manuscript-en.docx', 'manuscript', ar ? 'التحليل السياقي: مخطوطة رصدية اصطناعية' : 'Contextual analysis: synthetic observational manuscript'],
+      ['integrity-manuscript-en.docx', 'manuscript', ar ? 'نزاهة: نصوص مخفية وموجّهة للذكاء الاصطناعي' : 'Integrity: hidden and AI-directed text'],
     ].map(([file, role, label]) => h('button', { class: 'btn btn-sm btn-ghost block', onclick: async () => { await svc.addFile(p.id, role, await svc.fetchSample(file)); toast(label, 'ok'); route(); } }, label)),
   );
 

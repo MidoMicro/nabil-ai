@@ -47,6 +47,7 @@ function paragraphInfo(p, stats) {
   let bold = 0;
   let runs = 0;
   const sup = []; // مقاطع مرفوعة (superscript) بمواضعها داخل نص الفقرة
+  const hidden = []; // مقاطع بتنسيق يخفيها عن القارئ
   const walk = (n, inRun, runBold) => {
     for (const c of kids(n)) {
       if (c.namespaceURI !== W) {
@@ -69,8 +70,17 @@ function paragraphInfo(p, stats) {
           const isBold = !!b && wAttr(b, 'val') !== '0' && wAttr(b, 'val') !== 'false';
           const va = rPr ? kids(rPr).find((k) => isW(k, 'vertAlign')) : null;
           const isSup = !!va && wAttr(va, 'val') === 'superscript';
+          // تنسيق يخفي النص عن القارئ البشري: نص مخفي، أبيض، أو خط صغير جدًا
+          const rp = rPr ? kids(rPr) : [];
+          const vanish = rp.find((k) => isW(k, 'vanish') || isW(k, 'webHidden'));
+          const col = rp.find((k) => isW(k, 'color'));
+          const sz = rp.find((k) => isW(k, 'sz'));
+          const hiddenWhy = vanish && wAttr(vanish, 'val') !== '0' && wAttr(vanish, 'val') !== 'false' ? 'vanish'
+            : col && /^(FFFFFF|FEFEFE|FDFDFD)$/i.test(wAttr(col, 'val')) ? 'white'
+              : sz && Number(wAttr(sz, 'val')) > 0 && Number(wAttr(sz, 'val')) <= 4 ? 'tiny' : null;
           const before = text.length;
           walk(c, true, isBold);
+          if (hiddenWhy && text.length > before) hidden.push({ text: text.slice(before), why: hiddenWhy });
           if (isBold) bold += text.length - before;
           if (isSup && text.length > before) {
             const last = sup[sup.length - 1];
@@ -118,6 +128,7 @@ function paragraphInfo(p, stats) {
     mostlyBold: clean.length > 0 && bold >= clean.length * 0.8,
     textBoxes,
     hasDrawing,
+    hidden: hidden.map((x) => ({ text: normalizeSpace(x.text.replace(/\n/g, ' ')), why: x.why })).filter((x) => x.text),
   };
 }
 
@@ -157,7 +168,7 @@ export async function readDocx(buf, { fileName = 'manuscript.docx', version = 1 
     const block = {
       id, type: 'para', text: info.text, style, section, sectionPath: secKey(), sectionLabel: secDisplay(),
       paraInSection: n, isHeading: !!extra.isHeading, inTextBox: !!extra.inTextBox, hasDrawing: info.hasDrawing,
-      numbered: info.numbered, supTexts: info.supTexts || [],
+      numbered: info.numbered, supTexts: info.supTexts || [], hidden: info.hidden || [],
     };
     blocks.push(block);
     if (info.text) {
