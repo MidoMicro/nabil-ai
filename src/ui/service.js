@@ -26,7 +26,7 @@ export async function createProject({ name, journal, articleType, reportLang, pa
   const now = new Date().toISOString();
   const p = {
     id: uid('prj'), name: name.trim(), journal: (journal || '').trim(), articleType, reportLang, path, synthetic,
-    createdAt: now, updatedAt: now, files: { manuscript: [], guidelines: [] }, followUps: {}, runIds: [],
+    createdAt: now, updatedAt: now, files: { manuscript: [], guidelines: [], template: [] }, followUps: {}, runIds: [],
   };
   await db.put('projects', p);
   return p;
@@ -44,10 +44,11 @@ export async function addFile(projectId, role, { name, data }) {
   if (role === 'manuscript' && kind !== 'zip') {
     throw new FileRejected('bad_type', kind === 'ole' ? 'صيغة ‎.doc القديمة غير مدعومة. احفظ المخطوطة بصيغة ‎.docx.' : 'المخطوطة يجب أن تكون ملف Word بصيغة DOCX.', 'Manuscript must be DOCX');
   }
-  if (role === 'guidelines' && kind !== 'zip' && kind !== 'pdf') {
-    throw new FileRejected('bad_type', 'دليل المؤلفين يجب أن يكون PDF أو DOCX.', 'Guidelines must be PDF or DOCX');
+  if ((role === 'guidelines' || role === 'template') && kind !== 'zip' && kind !== 'pdf') {
+    throw new FileRejected('bad_type', 'دليل المؤلفين والقالب يجب أن يكونا PDF أو DOCX.', 'Guidelines/template must be PDF or DOCX');
   }
   const p = await getProject(projectId);
+  p.files[role] = p.files[role] || [];
   const list = p.files[role];
   const version = (list.at(-1)?.version || 0) + 1;
   const fileId = uid('file');
@@ -58,7 +59,7 @@ export async function addFile(projectId, role, { name, data }) {
   return { version, sha256 };
 }
 
-export function activeFile(p, role) { return p.files[role].at(-1) || null; }
+export function activeFile(p, role) { return (p.files[role] || []).at(-1) || null; }
 
 export async function runProject(projectId, path) {
   const p = await getProject(projectId);
@@ -66,16 +67,20 @@ export async function runProject(projectId, path) {
   if (!m) throw new Error('ارفع المخطوطة أولًا.');
   const g = activeFile(p, 'guidelines');
   const mData = await db.get('files', m.fileId);
-  const gData = g && (path === 'journal' || path === 'both') ? await db.get('files', g.fileId) : null;
-  const needsPdf = gData && g.kind === 'pdf';
+  const journal = path === 'journal' || path === 'both';
+  const gData = g && journal ? await db.get('files', g.fileId) : null;
+  const tpl = activeFile(p, 'template');
+  const tData = tpl && journal ? await db.get('files', tpl.fileId) : null;
+  const needsPdf = (gData && g.kind === 'pdf') || (tData && tpl.kind === 'pdf');
   const result = await runAnalysis({
     manuscript: { buf: mData.data, fileName: m.name, version: m.version, sha256: m.sha256 },
     guidelines: gData ? { buf: gData.data, fileName: g.name, version: g.version, sha256: g.sha256 } : null,
+    template: tData ? { buf: tData.data, fileName: tpl.name, version: tpl.version, sha256: tpl.sha256 } : null,
     options: { path, articleType: p.articleType, reportLang: p.reportLang, journalName: p.journal },
     pdfjs: needsPdf ? await getPdfjs() : null,
     pdfOptions: { standardFontDataUrl: new URL('pdfjs/standard_fonts/', location.href).href },
   });
-  const run = { id: uid('run'), projectId, ...result, fileVersions: { manuscript: m.version, guidelines: gData ? g.version : null } };
+  const run = { id: uid('run'), projectId, ...result, fileVersions: { manuscript: m.version, guidelines: gData ? g.version : null, template: tData ? tpl.version : null } };
   await db.put('runs', run);
   const fresh = await getProject(projectId);
   fresh.runIds.push(run.id);
@@ -101,9 +106,11 @@ export function staleness(p, run) {
   const out = [];
   const m = activeFile(p, 'manuscript');
   const g = activeFile(p, 'guidelines');
-  if (m && run.fileVersions.manuscript !== m.version) out.push(`المخطوطة (الإصدار ${m.version})`);
-  if (g && run.fileVersions.guidelines != null && run.fileVersions.guidelines !== g.version) out.push(`دليل المؤلفين (الإصدار ${g.version})`);
-  if (g && run.fileVersions.guidelines == null && (run.options.path !== 'review')) out.push(`دليل المؤلفين (الإصدار ${g.version})`);
+  if (m && run.fileVersions.manuscript !== m.version) out.push({ role: 'manuscript', version: m.version });
+  if (g && run.fileVersions.guidelines != null && run.fileVersions.guidelines !== g.version) out.push({ role: 'guidelines', version: g.version });
+  if (g && run.fileVersions.guidelines == null && (run.options.path !== 'review')) out.push({ role: 'guidelines', version: g.version });
+  const tp = activeFile(p, 'template');
+  if (tp && run.options.path !== 'review' && run.fileVersions.template !== tp.version) out.push({ role: 'template', version: tp.version });
   return out.length ? out : null;
 }
 

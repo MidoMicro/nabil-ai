@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // مساعد DOM آمن: كل النصوص تُدرج عبر textContent، ولا يُستخدم innerHTML مع أي محتوى من الملفات.
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -29,7 +30,7 @@ export async function download(blob, filename) {
     try {
       const dl = await globalThis.claude.use('downloads');
       if (dl) {
-        try { await dl.save({ filename, data: blob }); } catch (e) { if (e?.code !== 'declined') toast('تعذر تنزيل الملف في هذه المعاينة.', 'err'); }
+        try { await dl.save({ filename, data: blob }); } catch (e) { if (e?.code !== 'declined') toast(t('downloadFailed'), 'err'); }
         return;
       }
     } catch { /* نكمل بالطريقة العادية */ }

@@ -5,14 +5,15 @@ import {
 } from 'docx';
 import { STATUS, PRIORITY, FOLLOW, PATHS, METHOD, ARTICLE_TYPES } from '../engine/model.js';
 import { hasArabic } from '../core/text.js';
+import { describeLimit } from '../engine/guidelines.js';
 
 const FONT = 'Arial';
 const T = {
   ar: {
-    title: 'تقرير Nabil AI', subtitle: 'مراجعة المخطوطة ومطابقة شروط المجلة', dev: 'نسخة تطوير — المرحلة 1. لم يُستخدم أي نموذج ذكاء اصطناعي؛ كل الفحوص برمجية وتمت على جهاز المستخدم.',
+    title: 'تقرير Nabil AI', subtitle: 'مراجعة المخطوطة ومطابقة شروط المجلة', dev: 'نسخة تطوير — المرحلة 2. لم يُستخدم أي نموذج ذكاء اصطناعي؛ كل الفحوص برمجية وتمت على جهاز المستخدم.',
     synthetic: 'تنبيه: هذا التقرير مبني على ملفات اختبار اصطناعية.', project: 'المشروع', journal: 'المجلة المستهدفة', type: 'نوع المقال', date: 'تاريخ التشغيل', path: 'المسار',
     reportLang: 'لغة التقرير', scope: '1. نطاق الفحص', files: 'الملفات المفحوصة', role: 'الدور', file: 'الملف', version: 'الإصدار', hash: 'بصمة الملف (SHA-256)',
-    manuscript: 'المخطوطة', guidelines: 'دليل المؤلفين', checks: 'الفحوص', check: 'الفحص', status: 'الحالة', detail: 'النطاق / السبب',
+    manuscript: 'المخطوطة', guidelines: 'دليل المؤلفين', template: 'قالب المجلة', checks: 'الفحوص', check: 'الفحص', status: 'الحالة', detail: 'النطاق / السبب',
     cs: { done: 'اكتمل', partial: 'اكتمل جزئيًا', failed: 'تعذر', skipped: 'لم يُشغّل' }, engine: 'إصدار المحرك والقواعد',
     summary: '2. ملخص النتائج', byStatus: 'حسب الحالة', byPriority: 'حسب الأولوية (للبنود التي تحتاج إجراء)', count: 'العدد',
     reqs: '3. شروط المجلة المستخرجة', reqText: 'نص الشرط', source: 'المصدر', obligation: 'النوع', applies: 'الانطباق', limit: 'الحد', none: 'لا يوجد.',
@@ -23,10 +24,10 @@ const T = {
     noFindings: 'لم تظهر ملاحظات في الفحوص المكتملة.', yes: 'ينطبق', no: 'لا ينطبق على نوع المقال',
   },
   en: {
-    title: 'Nabil AI Report', subtitle: 'Manuscript review and journal compliance', dev: 'Development build — Phase 1. No AI model was used; all checks are programmatic and ran on the user’s device.',
+    title: 'Nabil AI Report', subtitle: 'Manuscript review and journal compliance', dev: 'Development build — Phase 2. No AI model was used; all checks are programmatic and ran on the user’s device.',
     synthetic: 'Notice: this report is based on synthetic test files.', project: 'Project', journal: 'Target journal', type: 'Article type', date: 'Run date', path: 'Path',
     reportLang: 'Report language', scope: '1. Scope', files: 'Files checked', role: 'Role', file: 'File', version: 'Version', hash: 'File fingerprint (SHA-256)',
-    manuscript: 'Manuscript', guidelines: 'Author guidelines', checks: 'Checks', check: 'Check', status: 'Status', detail: 'Scope / reason',
+    manuscript: 'Manuscript', guidelines: 'Author guidelines', template: 'Journal template', checks: 'Checks', check: 'Check', status: 'Status', detail: 'Scope / reason',
     cs: { done: 'Completed', partial: 'Partially completed', failed: 'Failed', skipped: 'Not run' }, engine: 'Engine and rules version',
     summary: '2. Summary', byStatus: 'By status', byPriority: 'By priority (items needing action)', count: 'Count',
     reqs: '3. Extracted journal requirements', reqText: 'Requirement text', source: 'Source', obligation: 'Type', applies: 'Applicability', limit: 'Limit', none: 'None.',
@@ -88,7 +89,7 @@ export async function buildReport({ project, run, followUps = {}, lang = 'ar' })
   children.push(para(L.files, { bold: true }));
   children.push(table([
     [L.role, L.file, L.version, L.hash],
-    ...run.files.map((f) => [f.role === 'manuscript' ? L.manuscript : L.guidelines, f.fileName, String(f.version), (f.sha256 || '').slice(0, 16) + '…']),
+    ...run.files.map((f) => [f.role === 'manuscript' ? L.manuscript : f.role === 'template' ? L.template : L.guidelines, f.fileName, String(f.version), (f.sha256 || '').slice(0, 16) + '…']),
   ], [18, 44, 10, 28]));
   children.push(para(L.checks, { bold: true }));
   children.push(table([
@@ -114,14 +115,14 @@ export async function buildReport({ project, run, followUps = {}, lang = 'ar' })
   }
 
   // 3. الشروط
-  if (run.files.some((f) => f.role === 'guidelines')) {
+  if (run.files.some((f) => f.role === 'guidelines' || f.role === 'template')) {
     children.push(heading(L.reqs));
     if (!run.requirements.length) children.push(para(L.none));
     else children.push(table([
       [L.reqText, L.source, L.obligation, L.applies],
       ...run.requirements.map((r) => [
         [para(r.textOriginal, { auto: true, size: 20 })],
-        `${r.source.fileName} (v${r.source.version}) — ${tx(r.source.label)}`,
+        `${r.source.fileName} (v${r.source.version}) — ${tx(r.source.label)}${r.key !== 'declaration' ? ` — ${describeLimit(r, lang)}` : ''}`,
         tx({ mandatory: { ar: 'إلزامي', en: 'Mandatory' }, recommended: { ar: 'موصى به', en: 'Recommended' }, unspecified: { ar: 'غير محدد', en: 'Unspecified' } }[r.obligation]),
         `${r.applicability.applies ? L.yes : L.no} — ${tx(r.applicability)}`,
       ]),

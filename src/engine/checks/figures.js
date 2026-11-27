@@ -20,6 +20,17 @@ const KINDS = {
   },
 };
 
+/** هل الفقرة تسمية شكل أو جدول؟ يعيد {kind, num} أو null. */
+export function captionOf(text) {
+  const t = normalizeDigits(text || '');
+  for (const kind of ['figure', 'table']) {
+    const K = KINDS[kind];
+    const m = K.capEn.exec(t) || K.capAr.exec(t);
+    if (m) return { kind, num: m[1] };
+  }
+  return null;
+}
+
 function expandNums(first, rangeEnd, list) {
   const a = Number(first);
   const nums = [a];
@@ -111,6 +122,33 @@ export function checkFigures(ms) {
           en: `Searched all readable manuscript paragraphs, including text boxes and legends, for a paragraph starting with "${K.label.en} ${num}".${imageLimit ? ' Note: text inside images is not read.' : ''}`,
         },
       }));
+    }
+
+    // (أ2) جدول مضمّن كصورة: تسمية جدول يجاورها شكل مصوّر ولا يجاورها جدول نصي
+    if (kind === 'table') {
+      for (const [num, cap] of captions.entries()) {
+        const i = ms.blocks.findIndex((b) => b.id === cap.unitId);
+        const next = ms.blocks[i + 1];
+        const prev = ms.blocks[i - 1];
+        const isImg = (b) => b && b.type === 'para' && b.hasDrawing;
+        // التسمية فوق الجدول (الأشيع): ما يليها مباشرة هو الحَكَم؛ وإلا ننظر لما قبلها
+        let asImage = false;
+        if (next?.type === 'table') asImage = false;
+        else if (isImg(next)) asImage = true;
+        else if (prev?.type === 'table') asImage = false;
+        else if (isImg(prev)) asImage = true;
+        if (!asImage) continue;
+        findings.push(makeFinding({
+          key: `review:table_as_image:${num}`, path: 'review', category: cat, method: 'programmatic',
+          status: 'needs_verification', priority: 'medium',
+          statusReason: { ar: 'محتوى الصورة لا يُقرأ نصيًا.', en: 'Image content is not read as text.' },
+          title: { ar: `الجدول ${num} مضمّن كصورة`, en: `Table ${num} is embedded as an image` },
+          fact: { ar: `توجد تسمية للجدول ${num} يجاورها عنصر مصوّر ولا يجاورها جدول نصي.`, en: `Table ${num} has a caption next to an image and no text table.` },
+          assessment: { ar: 'أرقام هذا الجدول لم تدخل في فحوص الاتساق (مثل مقارنة النسب بالملخص). أغلب المجلات تطلب الجداول قابلة للتحرير.', en: 'Its numbers were not included in consistency checks. Most journals require editable tables.' },
+          action: { ar: 'أعد إدراج الجدول كجدول Word قابل للتحرير، أو تحقق يدويًا من أرقامه.', en: 'Re-insert it as an editable Word table, or verify its numbers manually.' },
+          evidence: [evidence(ms, 'manuscript', cap.unitId, 0, null)],
+        }));
+      }
     }
 
     // (ب) تسمية بلا إحالة في النص

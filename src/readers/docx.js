@@ -46,6 +46,7 @@ function paragraphInfo(p, stats) {
   let hasDrawing = false;
   let bold = 0;
   let runs = 0;
+  const sup = []; // مقاطع مرفوعة (superscript) بمواضعها داخل نص الفقرة
   const walk = (n, inRun, runBold) => {
     for (const c of kids(n)) {
       if (c.namespaceURI !== W) {
@@ -66,9 +67,15 @@ function paragraphInfo(p, stats) {
           const rPr = kids(c).find((k) => isW(k, 'rPr'));
           const b = rPr ? kids(rPr).find((k) => isW(k, 'b') || isW(k, 'bCs')) : null;
           const isBold = !!b && wAttr(b, 'val') !== '0' && wAttr(b, 'val') !== 'false';
+          const va = rPr ? kids(rPr).find((k) => isW(k, 'vertAlign')) : null;
+          const isSup = !!va && wAttr(va, 'val') === 'superscript';
           const before = text.length;
           walk(c, true, isBold);
           if (isBold) bold += text.length - before;
+          if (isSup && text.length > before) {
+            const last = sup[sup.length - 1];
+            if (last && last.end === before) last.end = text.length; else sup.push({ start: before, end: text.length });
+          }
           break;
         }
         case 't': text += c.textContent; break;
@@ -98,9 +105,14 @@ function paragraphInfo(p, stats) {
   const pPr = kids(p).find((k) => isW(k, 'pPr'));
   const pStyle = pPr ? kids(pPr).find((k) => isW(k, 'pStyle')) : null;
   const outline = pPr ? kids(pPr).find((k) => isW(k, 'outlineLvl')) : null;
+  const numPr = pPr ? kids(pPr).find((k) => isW(k, 'numPr')) : null;
   const clean = normalizeSpace(text.replace(/\n/g, ' '));
+  // المقاطع المرفوعة كنصوص (تُطابق لاحقًا داخل النص النظيف)
+  const supTexts = sup.map((x) => text.slice(x.start, x.end)).filter((t) => t.trim());
   return {
     text: clean,
+    numbered: !!numPr,
+    supTexts,
     styleId: pStyle ? wAttr(pStyle, 'val') : '',
     outlineLvl: outline ? Number(wAttr(outline, 'val')) : null,
     mostlyBold: clean.length > 0 && bold >= clean.length * 0.8,
@@ -145,6 +157,7 @@ export async function readDocx(buf, { fileName = 'manuscript.docx', version = 1 
     const block = {
       id, type: 'para', text: info.text, style, section, sectionPath: secKey(), sectionLabel: secDisplay(),
       paraInSection: n, isHeading: !!extra.isHeading, inTextBox: !!extra.inTextBox, hasDrawing: info.hasDrawing,
+      numbered: info.numbered, supTexts: info.supTexts || [],
     };
     blocks.push(block);
     if (info.text) {

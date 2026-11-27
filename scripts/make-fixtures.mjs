@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType } from 'docx';
+import { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, AlignmentType, ImageRun } from 'docx';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const OUT = path.resolve('public/samples');
@@ -120,4 +120,122 @@ img.save(${JSON.stringify(pngPath)})
   fs.unlinkSync(pngPath);
 }
 
+await phase2();
+
 console.log('fixtures:', fs.readdirSync(OUT).join(', '));
+
+// ===================== المرحلة 2 =====================
+async function phase2() {
+  // نص حشو اصطناعي حتمي بعدد كلمات محدد
+  const VOCAB = 'synthetic cohort outcome analysis surgical patients infection protocol measured variable baseline follow up clinical model adjusted interval sample period assessment'.split(' ');
+  const filler = (n, seed = 1) => {
+    const w = [];
+    for (let i = 0; i < n; i++) w.push(VOCAB[(i * 7 + seed * 3) % VOCAB.length]);
+    const out = [];
+    for (let i = 0; i < w.length; i += 15) out.push(w.slice(i, i + 15).join(' ') + '.');
+    return out.join(' ');
+  };
+  const words = (t) => t.split(/\s+/).filter((x) => /[\p{L}\p{N}]/u.test(x)).length;
+  const fillTo = (prefix, total, seed) => `${prefix} ${filler(total - words(prefix), seed)}`;
+
+  // صورة صغيرة تمثل جدولًا ملصقًا كصورة
+  const png = path.join(OUT, '_table.png');
+  execFileSync('python3', ['-c', `
+from PIL import Image, ImageDraw
+img = Image.new('RGB', (600, 160), 'white'); d = ImageDraw.Draw(img)
+for i in range(4): d.line((0, 40*i, 600, 40*i), fill='black')
+d.text((10, 10), 'Lab value | Intervention | Control (image only)', fill='black')
+img.save(${JSON.stringify('PLACEHOLDER')})
+`.replace('PLACEHOLDER', png)]);
+  const pngData = fs.readFileSync(png);
+  fs.unlinkSync(png);
+
+  // ----- بحث أصلي -----
+  const absParas = [
+    fillTo('Background: Surgical site infection remains common after abdominal surgery in this synthetic setting.', 60, 1),
+    fillTo('Methods: We randomly assigned 400 synthetic participants to extended or standard prophylaxis.', 75, 2),
+    fillTo('Results: Wound infection occurred in 3.0% versus 7.5% of participants.', 80, 3),
+    fillTo('Conclusions: Extended prophylaxis prevents wound infection in abdominal surgery.', 55, 4),
+  ]; // 270 كلمة شاملة العناوين
+  const supPara = new Paragraph({ children: [
+    new TextRun('Antibiotic stewardship programmes vary widely between hospitals'),
+    new TextRun({ text: '5', superScript: true }),
+    new TextRun(' and synthetic audits show inconsistent timing of the first dose.'),
+  ] });
+  const refs = Array.from({ length: 7 }, (_, i) => P(`${i + 1}. Synthetic Author ${String.fromCharCode(65 + i)}, Example B. ${filler(45, i + 10)} Test J. 202${i};${i + 1}:1-9.`));
+  await writeDocx('p2-manuscript-original.docx', [
+    P('SYNTHETIC TEST MANUSCRIPT (PHASE 2) — NOT REAL DATA', { bold: true }),
+    P('Extended Prophylaxis in Abdominal Surgery: A Synthetic Trial', { heading: HeadingLevel.TITLE }),
+    H('Abstract'), ...absParas.map((t) => P(t)),
+    P('Keywords: surgical site infection; prophylaxis; randomized trial; abdominal surgery; wound care'),
+    H('Introduction'),
+    P('Surgical site infection is a leading complication [1]. Prior synthetic studies reported mixed results [2-4]. Guidance documents differ in their recommendations [6].'),
+    supPara,
+    P(fillTo('A recent synthetic registry also described variation [8].', 500, 5)),
+    H('Methods'),
+    P(fillTo('Participants were allocated by computer-generated blocks and followed for 30 days.', 700, 6)),
+    H('Results'),
+    P('Baseline characteristics are shown in Table 1 and laboratory values in Table 2. The trial flow is shown in Figure 1.'),
+    P('Table 1. Baseline characteristics'),
+    table([['Characteristic', 'Intervention', 'Control'], ['Age, mean (years)', '54', '55'], ['Diabetes', '12%', '11%']]),
+    P('Table 2. Laboratory values at baseline'),
+    new Paragraph({ children: [new ImageRun({ data: pngData, type: 'png', transformation: { width: 400, height: 107 } })] }),
+    P(fillTo('Wound infection was less frequent with extended prophylaxis.', 700, 7)),
+    H('Discussion'),
+    P(fillTo('These synthetic findings are consistent with earlier reports.', 600, 8)),
+    H('Conclusion'),
+    P('In this synthetic trial, extended prophylaxis was associated with fewer wound infections.'),
+    P('Figure 1. Flow of synthetic participants.'),
+    H('Ethics approval'),
+    P('The protocol was approved by the Synthetic Research Ethics Committee (approval SYN-001).'),
+    P('Informed consent was obtained from all synthetic participants.'),
+    H('Conflicts of interest'),
+    P('The authors declare no conflicts of interest.'),
+    H('References'),
+    ...refs,
+  ]);
+
+  // ----- مراجعة سردية -----
+  await writeDocx('p2-manuscript-review.docx', [
+    P('SYNTHETIC NARRATIVE REVIEW (PHASE 2) — NOT REAL DATA', { bold: true }),
+    P('Antibiotic Prophylaxis in Abdominal Surgery: A Synthetic Narrative Review', { heading: HeadingLevel.TITLE }),
+    H('Abstract'),
+    P(fillTo('This synthetic narrative review summarises approaches to surgical prophylaxis.', 150, 11)),
+    P('Keywords: prophylaxis; surgery; narrative review; infection'),
+    H('Introduction'),
+    P(fillTo('Prophylaxis practices differ across settings [1].', 300, 12)),
+    H('Current evidence'),
+    P(fillTo('Synthetic trials compared regimens of different duration [2].', 300, 13)),
+    H('Conclusion'),
+    P(fillTo('Further synthetic research is needed [3].', 80, 14)),
+    H('Funding'), P('This synthetic work received no specific funding.'),
+    H('Conflicts of interest'), P('The authors declare no conflicts of interest.'),
+    H('Author contributions'), P('Author A drafted the synthetic text; Author B revised it.'),
+    H('Data availability'), P('Not applicable; no new data were generated.'),
+    P('No generative AI tools were used in preparing this synthetic manuscript.'),
+    H('References'),
+    ...Array.from({ length: 3 }, (_, i) => P(`${i + 1}. Synthetic Reviewer ${i + 1}. Placeholder reference. Test J. 2021;${i + 1}:1-5.`)),
+  ]);
+
+  // ----- دليل المرحلة 2 -----
+  await textPdf('p2-guidelines.pdf', [
+    ['SYNTHETIC JOURNAL OF TEST SURGERY — Author Guidelines (synthetic test file)', 'Version 2026-02. Fictional guidelines for software testing only.'],
+    ['Article types and length',
+      'Original research articles: main text up to 3,000 words, excluding abstract, references,',
+      'tables and figure legends.',
+      'Narrative reviews: main text up to 5,000 words.'],
+    ['Abstract and keywords', 'The abstract must not exceed 250 words.', 'Authors must provide 3-6 keywords.'],
+    ['Declarations',
+      'All manuscripts must include a data availability statement.',
+      'Authors must disclose any use of generative AI tools.',
+      'Original research articles must include an ethics approval statement.'],
+  ]);
+
+  // ----- قالب متعارض مع الدليل في حد الملخص -----
+  await writeDocx('p2-template.docx', [
+    P('SYNTHETIC JOURNAL TEMPLATE — test file'),
+    P('Title page: title, authors, affiliations.'),
+    P('Abstract: maximum 300 words.'),
+    P('Main text: Introduction, Methods, Results, Discussion.'),
+  ]);
+}

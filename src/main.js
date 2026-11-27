@@ -1,181 +1,275 @@
 import './styles.css';
-import { h, clear, download, toast, fmtDate, fmtBytes } from './ui/dom.js';
+import { h, clear, download, toast, fmtBytes } from './ui/dom.js';
 import * as svc from './ui/service.js';
+import { t, tx, getLang, setLang, applyDir, fmtDate } from './ui/i18n.js';
+import { icon } from './ui/icons.js';
 import { STATUS, PRIORITY, FOLLOW, PATHS, METHOD, ARTICLE_TYPES, ENGINE_VERSION } from './engine/model.js';
 import { describeLimit } from './engine/guidelines.js';
 
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
+const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
+applyDir();
 
 const PATH_OPTIONS = [
-  { id: 'review', label: 'مراجعة المخطوطة', enabled: true },
-  { id: 'journal', label: 'مطابقة شروط المجلة', enabled: true },
-  { id: 'both', label: 'تشغيل المراجعتين معًا', enabled: true },
-  { id: 'prepare', label: 'تجهيز المخطوطة بعد اعتماد التعديلات', enabled: false, phase: 3 },
-  { id: 'compare', label: 'مقارنة النسخ ومطابقة الرد على المحكّمين', enabled: false, phase: 4 },
-  { id: 'package', label: 'فحص حزمة التقديم', enabled: false, phase: 5 },
+  { id: 'review', key: 'pathReview', enabled: true },
+  { id: 'journal', key: 'pathJournal', enabled: true },
+  { id: 'both', key: 'pathBoth', enabled: true },
+  { id: 'prepare', key: 'pathPrepare', enabled: false, phase: 3 },
+  { id: 'compare', key: 'pathCompare', enabled: false, phase: 4 },
+  { id: 'package', key: 'pathPackage', enabled: false, phase: 5 },
 ];
-const CHECK_STATUS = { done: 'اكتمل', partial: 'اكتمل جزئيًا', failed: 'تعذر', skipped: 'لم يُشغّل' };
+const ROLE_KEY = { manuscript: 'manuscript', guidelines: 'guidelines', template: 'templateV' };
+const ui = { filters: { path: 'all', status: 'all', priority: 'all', follow: 'all' }, open: null, runId: null, busy: false, view: 'home' };
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* */ } };
 
-// ================= الهيكل العام =================
+// ================= الهيكل العام: شريط علوي + شريط خدمات جانبي (جهة البداية) =================
 function shell(...content) {
   clear(app);
+  const nav = (ico, label, onclick, active) => h('button', { class: `rail-btn ${active ? 'on' : ''}`, onclick, title: label, 'aria-label': label }, icon(ico, 22), h('span', {}, label));
   app.append(
     h('header', { class: 'topbar' },
-      h('a', { class: 'brand', href: '#home' }, h('span', { class: 'logo' }, 'N'), h('span', {}, 'Nabil AI')),
+      h('a', { class: 'brand', href: '#home' }, h('span', { class: 'logo' }, 'N'), h('span', { class: 'brand-text' }, h('strong', {}, 'Nabil AI'), h('small', {}, t('appTagline')))),
       h('div', { class: 'badges' },
-        h('span', { class: 'badge badge-dev' }, 'نسخة تطوير — المرحلة 1'),
-        h('span', { class: 'badge badge-safe', title: 'لا تُرسل الملفات إلى أي خادم. القراءة والفحص يتمان داخل هذا المتصفح.' }, '🔒 المعالجة على جهازك'),
+        h('span', { class: 'badge badge-dev' }, t('devBadge')),
+        h('span', { class: 'badge badge-safe', title: t('safeTitle') }, icon('shield', 14), t('safeBadge')),
+        h('button', { class: 'lang-btn', onclick: switchLang, title: t('langSwitchTitle'), lang: getLang() === 'ar' ? 'en' : 'ar' }, icon('globe', 16), t('langSwitch')),
       ),
     ),
-    h('main', { class: 'container' }, ...content),
+    h('div', { class: 'frame' },
+      h('nav', { class: 'rail', 'aria-label': 'services' },
+        nav('home', t('navHome'), () => go('#home'), ui.view === 'home' || ui.view === 'project'),
+        nav('plus', t('navNew'), () => go('#new'), ui.view === 'new'),
+        nav('flask', t('navDemo'), () => createDemo(), false),
+        nav('map', t('navGuide'), () => openGuide(), false),
+        nav('archive', t('navBackup'), () => go('#backup'), ui.view === 'backup'),
+        h('div', { class: 'rail-spacer' }),
+        h('button', { class: 'rail-btn rail-lang', onclick: switchLang, title: t('langSwitchTitle'), lang: getLang() === 'ar' ? 'en' : 'ar' }, h('span', { class: 'lang-chip' }, t('langSwitchShort')), h('span', {}, t('langSwitch'))),
+      ),
+      h('main', { class: 'container' }, ...content),
+    ),
     h('footer', { class: 'footer' },
       h('div', {}, `Nabil AI ${APP_VERSION} · ${ENGINE_VERSION}`),
-      h('div', {}, 'كل الفحوص في هذه المرحلة برمجية، ولا يُستخدم أي نموذج ذكاء اصطناعي. الملفات تُحفظ في هذا المتصفح فقط.'),
+      h('div', {}, t('footer')),
     ),
   );
+}
+const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
+function switchLang() {
+  const guideOpen = !!document.querySelector('.guide-overlay');
+  if (guideOpen) closeGuide();
+  setLang(getLang() === 'ar' ? 'en' : 'ar');
+  route();
+  if (guideOpen) openGuide();
+}
+
+// ================= الإنفوجراف: خطوات العمل =================
+const STEP_ICONS = ['folderPlus', 'upload', 'split', 'play', 'search', 'report'];
+function openGuide() {
+  if (document.querySelector('.guide-overlay')) return;
+  const steps = t('steps');
+  const dont = h('input', { type: 'checkbox', id: 'guide-dont', checked: lsGet(GUIDE_KEY) === '1', onchange: (e) => lsSet(GUIDE_KEY, e.target.checked ? '1' : '0') });
+  const ov = h('div', { class: 'guide-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'guide-title', onclick: (e) => { if (e.target === ov) closeGuide(); } },
+    h('div', { class: 'guide' },
+      h('button', { class: 'guide-x', onclick: closeGuide, 'aria-label': t('guideClose') }, icon('x', 20)),
+      h('div', { class: 'guide-head' },
+        h('div', { class: 'guide-kicker' }, 'Nabil AI'),
+        h('h2', { id: 'guide-title' }, t('guideTitle')),
+        h('p', {}, t('guideSub')),
+      ),
+      h('ol', { class: 'flow' }, steps.map(([title, text], i) => h('li', { class: 'flow-step', style: `--i:${i}` },
+        h('div', { class: 'flow-top' },
+          h('span', { class: 'flow-num' }, String(i + 1)),
+          h('span', { class: 'flow-ico' }, icon(STEP_ICONS[i], 28)),
+          i < steps.length - 1 && h('span', { class: 'flow-arrow', 'aria-hidden': 'true' }, icon('arrow', 22)),
+        ),
+        h('h3', {}, title),
+        h('p', {}, text),
+      ))),
+      h('div', { class: 'guide-note' }, icon('shield', 18), h('span', {}, t('guidePrivacy'))),
+      h('div', { class: 'guide-actions' },
+        h('button', { class: 'btn btn-primary', onclick: () => { closeGuide(); go('#new'); } }, t('guideStart')),
+        h('button', { class: 'btn', onclick: () => { closeGuide(); createDemo(); } }, t('guideDemo')),
+        h('label', { class: 'guide-dont' }, dont, t('guideDontShow')),
+      ),
+    ),
+  );
+  document.body.appendChild(ov);
+  document.body.classList.add('noscroll');
+  setTimeout(() => ov.classList.add('show'), 10);
+  ov.querySelector('.btn-primary').focus();
+  document.addEventListener('keydown', escClose);
+}
+function escClose(e) { if (e.key === 'Escape') closeGuide(); }
+function closeGuide() {
+  const ov = document.querySelector('.guide-overlay');
+  if (!ov) return;
+  if (lsGet(GUIDE_KEY) == null) lsSet(GUIDE_KEY, 'seen');
+  ov.remove();
+  document.body.classList.remove('noscroll');
+  document.removeEventListener('keydown', escClose);
 }
 
 // ================= الرئيسية =================
 async function viewHome() {
+  ui.view = 'home';
   const persistent = await svc.db.ready();
   const projects = await svc.listProjects();
-  const importInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
-    try { const n = await svc.db.importBackup(JSON.parse(await f.text())); toast(`استُعيد ${n} مشروع.`, 'ok'); route(); }
-    catch (err) { toast(err.message || 'تعذر استيراد النسخة الاحتياطية.', 'err'); }
-  } });
-
   shell(
-    !persistent && h('div', { class: 'alert alert-warn' }, 'تعذر استخدام التخزين الدائم في هذا المتصفح (ربما وضع التصفح الخاص). ستُفقد المشاريع عند إغلاق الصفحة؛ صدّر نسخة احتياطية قبل الإغلاق.'),
+    !persistent && h('div', { class: 'alert alert-warn' }, t('noPersist')),
     h('section', { class: 'hero' },
-      h('h1', {}, 'مساعد أكاديمي لمراجعة المخطوطات وتجهيزها للنشر'),
-      h('p', { class: 'muted' }, 'ارفع مخطوطتك (DOCX) ودليل المؤلفين للمجلة، وستحصل على ملاحظات مسندة بموضعها في الملف، مع ما تعذر التحقق منه بوضوح.'),
-      h('div', { class: 'row gap' },
-        h('a', { class: 'btn btn-primary', href: '#new' }, '+ مشروع جديد'),
-        h('button', { class: 'btn', onclick: () => createDemo() }, 'تجربة بملفات اصطناعية'),
-      ),
-    ),
-    h('section', {},
-      h('div', { class: 'row between' },
-        h('h2', {}, 'مشاريعي'),
-        h('div', { class: 'row gap' },
-          h('button', { class: 'btn btn-ghost btn-sm', onclick: async () => {
-            const data = await svc.db.exportBackup();
-            download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `nabil-ai-backup-${new Date().toISOString().slice(0, 10)}.json`);
-            toast('نُزّلت النسخة الاحتياطية. تحتوي ملفاتك؛ احفظها في مكان آمن.', 'ok');
-          } }, 'تصدير نسخة احتياطية'),
-          h('button', { class: 'btn btn-ghost btn-sm', onclick: () => importInput.click() }, 'استيراد نسخة'),
-          importInput,
+      h('div', { class: 'hero-text' },
+        h('h1', {}, t('heroTitle')),
+        h('p', { class: 'muted' }, t('heroText')),
+        h('div', { class: 'row gap wrap' },
+          h('a', { class: 'btn btn-primary', href: '#new' }, icon('plus', 18), t('newProject')),
+          h('button', { class: 'btn', onclick: () => createDemo() }, icon('flask', 18), t('tryDemo')),
+          h('button', { class: 'btn btn-ghost', onclick: openGuide }, icon('map', 18), t('howItWorks')),
         ),
       ),
+      h('ol', { class: 'mini-flow', 'aria-hidden': 'true' }, t('steps').map(([title], i) => h('li', {}, h('span', { class: 'mini-num' }, String(i + 1)), h('span', { class: 'mini-ico' }, icon(STEP_ICONS[i], 18)), h('span', {}, title)))),
+    ),
+    h('section', {},
+      h('h2', {}, t('myProjects')),
       projects.length
         ? h('div', { class: 'grid' }, projects.map((p) => h('a', { class: 'card card-link', href: `#p-${p.id}` },
-          h('div', { class: 'row between' }, h('strong', {}, p.name), p.synthetic && h('span', { class: 'badge badge-dev' }, 'اصطناعي')),
-          h('div', { class: 'muted small' }, `${ARTICLE_TYPES[p.articleType]?.ar || ''}${p.journal ? ' · ' + p.journal : ''}`),
-          h('div', { class: 'muted small' }, `آخر تحديث: ${fmtDate(p.updatedAt)} · ${p.runIds.length} تشغيل`),
+          h('div', { class: 'row between' }, h('strong', { dir: 'auto' }, p.name), p.synthetic && h('span', { class: 'badge badge-dev' }, t('synthetic'))),
+          h('div', { class: 'muted small', dir: 'auto' }, `${tx(ARTICLE_TYPES[p.articleType])}${p.journal ? ' · ' + p.journal : ''}`),
+          h('div', { class: 'muted small' }, `${t('updated')}: ${fmtDate(p.updatedAt)} · ${p.runIds.length} ${t('runs')}`),
         )))
-        : h('div', { class: 'empty' }, 'لا توجد مشاريع بعد. ابدأ مشروعًا جديدًا أو جرّب الملفات الاصطناعية.'),
+        : h('div', { class: 'empty' }, t('noProjects')),
     ),
   );
 }
 
+function viewBackup() {
+  ui.view = 'backup';
+  const importInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try { const n = await svc.db.importBackup(JSON.parse(await f.text())); toast(t('imported', { n }), 'ok'); go('#home'); }
+    catch { toast(t('importFailed'), 'err'); }
+  } });
+  shell(h('section', { class: 'card form' },
+    h('h1', {}, t('backupTitle')),
+    h('p', { class: 'muted' }, t('backupText')),
+    h('div', { class: 'row gap wrap' },
+      h('button', { class: 'btn btn-primary', onclick: async () => {
+        const data = await svc.db.exportBackup();
+        await download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `nabil-ai-backup-${new Date().toISOString().slice(0, 10)}.json`);
+        toast(t('exported'), 'ok');
+      } }, icon('archive', 18), t('exportBackup')),
+      h('button', { class: 'btn', onclick: () => importInput.click() }, icon('upload', 18), t('importBackup')),
+      importInput,
+    ),
+  ));
+}
+
 async function createDemo() {
   try {
-    const p = await svc.createProject({ name: 'تجربة — مخطوطة اصطناعية', journal: 'Synthetic Journal of Test Medicine', articleType: 'original', reportLang: 'ar', path: 'both', synthetic: true });
+    const p = await svc.createProject({ name: getLang() === 'ar' ? 'تجربة — مخطوطة اصطناعية' : 'Demo — synthetic manuscript', journal: 'Synthetic Journal of Test Medicine', articleType: 'original', reportLang: getLang(), path: 'both', synthetic: true });
     await svc.addFile(p.id, 'manuscript', await svc.fetchSample('synthetic-manuscript-en.docx'));
     await svc.addFile(p.id, 'guidelines', await svc.fetchSample('synthetic-guidelines-3to6.pdf'));
-    ui.autoRun = true; location.hash = `#p-${p.id}`;
-  } catch (e) { toast(e.message, 'err'); }
+    ui.autoRun = true;
+    go(`#p-${p.id}`);
+  } catch (e) { toast(getLang() === 'ar' && e.messageAr ? e.messageAr : (e.message || t('sampleLoadFailed')), 'err'); }
 }
 
 // ================= مشروع جديد =================
 function viewNew() {
-  const state = { path: 'both', manuscript: null, guidelines: null };
+  ui.view = 'new';
+  const state = { path: 'both', manuscript: null, guidelines: null, template: null };
   const err = h('div', { class: 'alert alert-err', hidden: true });
-  const guideBox = h('div', { class: 'field' });
+  const guideBox = h('div', {});
   const form = h('form', { class: 'card form', onsubmit: async (e) => {
     e.preventDefault();
     err.hidden = true;
     const fd = new FormData(form);
     try {
-      if (!state.manuscript) throw new Error('ارفع المخطوطة بصيغة DOCX.');
-      if ((state.path === 'journal' || state.path === 'both') && !state.guidelines) throw new Error('مسار مطابقة شروط المجلة يحتاج دليل المؤلفين (PDF أو DOCX).');
+      if (!state.manuscript) throw new Error(t('errNoManuscript'));
+      if ((state.path === 'journal' || state.path === 'both') && !state.guidelines) throw new Error(t('errNoGuidelines'));
       const p = await svc.createProject({ name: fd.get('name') || state.manuscript.name, journal: fd.get('journal'), articleType: fd.get('articleType'), reportLang: fd.get('reportLang'), path: state.path });
       await svc.addFile(p.id, 'manuscript', state.manuscript);
       if (state.guidelines) await svc.addFile(p.id, 'guidelines', state.guidelines);
-      ui.autoRun = true; location.hash = `#p-${p.id}`;
-    } catch (ex) { err.textContent = ex.messageAr || ex.message; err.hidden = false; }
+      if (state.template) await svc.addFile(p.id, 'template', state.template);
+      ui.autoRun = true;
+      go(`#p-${p.id}`);
+    } catch (ex) { err.textContent = getLang() === 'ar' && ex.messageAr ? ex.messageAr : ex.message; err.hidden = false; }
   } });
 
   const fileInput = (role, accept, label, hint) => {
     const name = h('span', { class: 'muted small' }, hint);
     return h('label', { class: 'drop' },
-      h('input', { type: 'file', accept, onchange: async (e) => {
-        const f = e.target.files[0];
-        if (!f) return;
-        state[role] = { name: f.name, data: await f.arrayBuffer() };
-        name.textContent = `${f.name} (${fmtBytes(f.size)})`;
-      } }),
-      h('strong', {}, label), name,
+      h('span', { class: 'drop-ico' }, icon('upload', 22)),
+      h('span', { class: 'drop-text' },
+        h('strong', {}, label), name,
+        h('input', { type: 'file', accept, onchange: async (e) => {
+          const f = e.target.files[0];
+          if (!f) return;
+          state[role] = { name: f.name, data: await f.arrayBuffer() };
+          name.textContent = `${f.name} (${fmtBytes(f.size)})`;
+          name.setAttribute('dir', 'auto');
+        } }),
+      ),
     );
   };
+  const DOC = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   const renderGuide = () => {
     clear(guideBox);
     if (state.path === 'journal' || state.path === 'both') {
-      guideBox.append(h('div', { class: 'label' }, 'دليل المؤلفين Author Guidelines'), fileInput('guidelines', '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'اختر ملف الدليل', 'PDF أو DOCX — بالنسخة التي اخترتها من موقع المجلة'));
+      guideBox.append(
+        h('div', { class: 'field' }, h('div', { class: 'label' }, t('guidelines')), fileInput('guidelines', `.pdf,application/pdf,${DOC}`, t('chooseGuidelines'), t('guidelinesHint'))),
+        h('div', { class: 'field' }, h('div', { class: 'label' }, t('template')), fileInput('template', `.pdf,application/pdf,${DOC}`, t('chooseTemplate'), t('templateHint'))),
+      );
     }
   };
   renderGuide();
 
   form.append(
-    h('h1', {}, 'مشروع جديد'),
-    h('div', { class: 'field' }, h('label', { class: 'label', for: 'name' }, 'اسم المشروع'), h('input', { id: 'name', name: 'name', placeholder: 'مثال: دراسة عدوى الجروح' })),
+    h('h1', {}, t('newTitle')),
+    h('div', { class: 'field' }, h('label', { class: 'label', for: 'name' }, t('projectName')), h('input', { id: 'name', name: 'name', placeholder: t('projectNamePh'), dir: 'auto' })),
     h('div', { class: 'cols' },
-      h('div', { class: 'field' }, h('label', { class: 'label', for: 'articleType' }, 'نوع المقال'),
-        h('select', { id: 'articleType', name: 'articleType' }, Object.entries(ARTICLE_TYPES).map(([k, v]) => h('option', { value: k }, v.ar)))),
-      h('div', { class: 'field' }, h('label', { class: 'label', for: 'reportLang' }, 'لغة التقرير'),
-        h('select', { id: 'reportLang', name: 'reportLang' }, h('option', { value: 'ar' }, 'العربية'), h('option', { value: 'en' }, 'English'))),
+      h('div', { class: 'field' }, h('label', { class: 'label', for: 'articleType' }, t('articleType')),
+        h('select', { id: 'articleType', name: 'articleType' }, Object.entries(ARTICLE_TYPES).map(([k, v]) => h('option', { value: k }, tx(v))))),
+      h('div', { class: 'field' }, h('label', { class: 'label', for: 'reportLang' }, t('reportLang')),
+        h('select', { id: 'reportLang', name: 'reportLang' }, h('option', { value: 'ar', selected: getLang() === 'ar' }, 'العربية'), h('option', { value: 'en', selected: getLang() === 'en' }, 'English'))),
     ),
-    h('div', { class: 'field' }, h('label', { class: 'label', for: 'journal' }, 'المجلة المستهدفة (اختياري)'), h('input', { id: 'journal', name: 'journal', dir: 'auto' })),
-    h('div', { class: 'field' }, h('div', { class: 'label' }, 'المخطوطة'), fileInput('manuscript', '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'اختر ملف المخطوطة', 'DOCX فقط — يُحفظ الأصل دون تعديل')),
-    h('div', { class: 'field' }, h('div', { class: 'label' }, 'المسار'),
+    h('div', { class: 'field' }, h('label', { class: 'label', for: 'journal' }, t('journal')), h('input', { id: 'journal', name: 'journal', dir: 'auto' })),
+    h('div', { class: 'field' }, h('div', { class: 'label' }, t('manuscript')), fileInput('manuscript', DOC, t('chooseManuscript'), t('manuscriptHint'))),
+    h('div', { class: 'field' }, h('div', { class: 'label' }, t('path')),
       h('div', { class: 'paths' }, PATH_OPTIONS.map((o) => h('label', { class: `path ${o.enabled ? '' : 'disabled'}` },
         h('input', { type: 'radio', name: 'path', value: o.id, disabled: !o.enabled, checked: o.id === state.path, onchange: () => { state.path = o.id; renderGuide(); } }),
-        h('span', {}, o.label), !o.enabled && h('span', { class: 'soon' }, `قريبًا — المرحلة ${o.phase}`),
+        h('span', {}, t(o.key)), !o.enabled && h('span', { class: 'soon' }, t('soonPhase', { n: o.phase })),
       )))),
     guideBox,
     err,
-    h('div', { class: 'row gap' }, h('button', { class: 'btn btn-primary', type: 'submit' }, 'إنشاء المشروع وتشغيل الفحص'), h('a', { class: 'btn btn-ghost', href: '#home' }, 'إلغاء')),
+    h('div', { class: 'row gap' }, h('button', { class: 'btn btn-primary', type: 'submit' }, icon('play', 16), t('createRun')), h('a', { class: 'btn btn-ghost', href: '#home' }, t('cancel'))),
   );
   shell(form);
 }
 
 // ================= صفحة المشروع =================
-const ui = { filters: { path: 'all', status: 'all', priority: 'all', follow: 'all' }, open: null, runId: null, busy: false };
-
 async function viewProject(id, autoRun) {
-  let p = await svc.getProject(id);
-  if (!p) { shell(h('div', { class: 'empty' }, 'المشروع غير موجود في هذا المتصفح.')); return; }
-  if (autoRun && !p.runIds.length) {
-    await doRun(p, p.path);
-    return;
-  }
+  ui.view = 'project';
+  const p = await svc.getProject(id);
+  if (!p) { shell(h('div', { class: 'empty' }, t('notFound'))); return; }
+  if (autoRun && !p.runIds.length) { await doRun(p, p.path); return; }
   const runs = await svc.getRuns(id);
   const run = runs.find((r) => r.id === ui.runId) || runs[0] || null;
   const stale = svc.staleness(p, run);
   const isOld = run && runs[0] && run.id !== runs[0].id;
+  const staleList = stale && stale.map((s) => `${t(ROLE_KEY[s.role])} (${t('version')} ${s.version})`).join(getLang() === 'ar' ? '، ' : ', ');
 
   shell(
-    h('div', { class: 'crumbs' }, h('a', { href: '#home' }, 'مشاريعي'), ' / ', p.name),
-    p.synthetic && h('div', { class: 'alert alert-dev' }, 'معاينة الاختبار — هذا المشروع مبني على ملفات اصطناعية لا تمثل بيانات حقيقية.'),
+    h('div', { class: 'crumbs' }, h('a', { href: '#home' }, t('navHome')), ' / ', h('span', { dir: 'auto' }, p.name)),
+    p.synthetic && h('div', { class: 'alert alert-dev' }, t('syntheticBanner')),
     h('div', { class: 'layout' },
       h('aside', { class: 'side' }, projectPanel(p, runs, run)),
       h('section', { class: 'content' },
-        stale && !isOld && h('div', { class: 'alert alert-warn' }, `رُفع إصدار جديد من: ${stale.join('، ')}. النتائج المعروضة تخص الإصدارات السابقة؛ أعد تشغيل الفحص.`),
-        isOld && h('div', { class: 'alert alert-info' }, `تعرض تشغيلًا سابقًا (${fmtDate(run.createdAt)}) مرتبطًا بإصدارات ملفاته. `, h('button', { class: 'linkbtn', onclick: () => { ui.runId = null; route(); } }, 'عرض أحدث تشغيل')),
-        run ? resultsView(p, run) : h('div', { class: 'empty' }, 'لم يُشغّل الفحص بعد. اختر المسار ثم اضغط «تشغيل الفحص».'),
+        stale && !isOld && h('div', { class: 'alert alert-warn' }, t('staleBanner', { list: staleList })),
+        isOld && h('div', { class: 'alert alert-info' }, t('oldRunBanner', { date: fmtDate(run.createdAt) }), ' ', h('button', { class: 'linkbtn', onclick: () => { ui.runId = null; route(); } }, t('showLatest'))),
+        run ? resultsView(p, run) : h('div', { class: 'empty' }, t('notRunYet')),
       ),
     ),
   );
@@ -184,72 +278,86 @@ async function viewProject(id, autoRun) {
 async function doRun(p, path) {
   if (ui.busy) return;
   ui.busy = true;
-  shell(h('div', { class: 'busy' }, h('div', { class: 'spinner' }), h('div', {}, 'جارٍ قراءة الملفات وتشغيل الفحوص على جهازك…')));
+  shell(h('div', { class: 'busy' }, h('div', { class: 'spinner' }), h('div', {}, t('running'))));
   try {
     const run = await svc.runProject(p.id, path);
     ui.runId = run.id;
-    toast('اكتمل التشغيل.', 'ok');
-  } catch (e) { toast(e.messageAr || e.message, 'err'); }
+    toast(t('runDone'), 'ok');
+  } catch (e) { toast(getLang() === 'ar' && e.messageAr ? e.messageAr : e.message, 'err'); }
   ui.busy = false;
   route();
 }
 
 function projectPanel(p, runs, run) {
   let path = p.path;
-  const upload = (role, accept) => h('label', { class: 'btn btn-sm btn-ghost' }, 'رفع إصدار جديد',
+  const upload = (role, accept) => h('label', { class: 'btn btn-sm btn-ghost' }, icon('upload', 14), t('uploadNew'),
     h('input', { type: 'file', accept, hidden: true, onchange: async (e) => {
       const f = e.target.files[0];
       if (!f) return;
-      try { const r = await svc.addFile(p.id, role, { name: f.name, data: await f.arrayBuffer() }); toast(`أضيف الإصدار ${r.version}. التقارير السابقة باقية مرتبطة بإصداراتها.`, 'ok'); route(); }
-      catch (ex) { toast(ex.messageAr || ex.message, 'err'); }
+      try { const r = await svc.addFile(p.id, role, { name: f.name, data: await f.arrayBuffer() }); toast(t('versionAdded', { n: r.version }), 'ok'); route(); }
+      catch (ex) { toast(getLang() === 'ar' && ex.messageAr ? ex.messageAr : ex.message, 'err'); }
     } }));
   const fileList = (role, title, accept) => h('div', { class: 'files' },
     h('div', { class: 'row between' }, h('strong', {}, title), upload(role, accept)),
-    p.files[role].length
+    (p.files[role] || []).length
       ? h('ul', { class: 'vlist' }, p.files[role].slice().reverse().map((f, i) => h('li', { class: i === 0 ? 'current' : '' },
         h('div', { dir: 'auto', class: 'fname' }, f.name),
-        h('div', { class: 'muted small' }, `الإصدار ${f.version} · ${fmtBytes(f.bytes)} · ${f.sha256.slice(0, 10)}…${i === 0 ? ' · الحالي' : ''}`))))
-      : h('div', { class: 'muted small' }, 'لم يُرفع بعد.'),
+        h('div', { class: 'muted small' }, `${t('version')} ${f.version} · ${fmtBytes(f.bytes)} · ${f.sha256.slice(0, 10)}…${i === 0 ? ' · ' + t('current') : ''}`))))
+      : h('div', { class: 'muted small' }, t('notUploaded')),
   );
+  const ar = getLang() === 'ar';
   const demo = p.synthetic && h('div', { class: 'files demo' },
-    h('strong', {}, 'ملفات اختبار سريعة'),
-    h('div', { class: 'muted small' }, 'تُرفع كإصدار جديد من الدليل أو المخطوطة لتجربة معايير القبول.'),
-    [['synthetic-guidelines-max8.pdf', 'guidelines', 'دليل يسمح بـ 8 كلمات'], ['synthetic-guidelines-scanned.pdf', 'guidelines', 'دليل ممسوح ضوئيًا'], ['synthetic-guidelines-3to6.pdf', 'guidelines', 'دليل 3–6 كلمات'], ['synthetic-manuscript-ar.docx', 'manuscript', 'مخطوطة عربية اصطناعية']]
-      .map(([file, role, label]) => h('button', { class: 'btn btn-sm btn-ghost block', onclick: async () => { await svc.addFile(p.id, role, await svc.fetchSample(file)); toast(`رُفع: ${label}`, 'ok'); route(); } }, label)),
+    h('strong', {}, t('quickFiles')),
+    h('div', { class: 'muted small' }, t('quickFilesHint')),
+    [
+      ['synthetic-guidelines-max8.pdf', 'guidelines', ar ? 'دليل يسمح بـ 8 كلمات' : 'Guidelines allowing 8 keywords'],
+      ['synthetic-guidelines-scanned.pdf', 'guidelines', ar ? 'دليل ممسوح ضوئيًا' : 'Scanned guidelines'],
+      ['synthetic-guidelines-3to6.pdf', 'guidelines', ar ? 'دليل 3–6 كلمات' : 'Guidelines 3–6 keywords'],
+      ['synthetic-manuscript-ar.docx', 'manuscript', ar ? 'مخطوطة عربية اصطناعية' : 'Arabic synthetic manuscript'],
+      ['p2-manuscript-original.docx', 'manuscript', ar ? 'المرحلة 2: بحث أصلي' : 'Phase 2: original article'],
+      ['p2-guidelines.pdf', 'guidelines', ar ? 'المرحلة 2: دليل بشروط حسب النوع' : 'Phase 2: type-specific guidelines'],
+      ['p2-template.docx', 'template', ar ? 'المرحلة 2: قالب متعارض' : 'Phase 2: conflicting template'],
+    ].map(([file, role, label]) => h('button', { class: 'btn btn-sm btn-ghost block', onclick: async () => { await svc.addFile(p.id, role, await svc.fetchSample(file)); toast(label, 'ok'); route(); } }, label)),
   );
 
   return [
     h('div', { class: 'card' },
-      h('h2', { class: 'pname' }, p.name),
-      h('div', { class: 'muted small' }, ARTICLE_TYPES[p.articleType]?.ar),
+      h('h2', { class: 'pname', dir: 'auto' }, p.name),
+      h('div', { class: 'muted small' }, tx(ARTICLE_TYPES[p.articleType])),
       p.journal && h('div', { class: 'muted small', dir: 'auto' }, p.journal),
-      !ARTICLE_TYPES[p.articleType]?.supported && h('div', { class: 'alert alert-warn small' }, 'نوع المقال غير مدعوم بعد بقواعد خاصة؛ ستُشغّل الفحوص العامة فقط.'),
+      !ARTICLE_TYPES[p.articleType]?.supported && h('div', { class: 'alert alert-warn small' }, t('unsupportedType')),
     ),
     h('div', { class: 'card' },
-      fileList('manuscript', 'المخطوطة', '.docx'),
-      fileList('guidelines', 'دليل المؤلفين', '.pdf,.docx'),
+      fileList('manuscript', t('manuscript'), '.docx'),
+      fileList('guidelines', t('guidelines'), '.pdf,.docx'),
+      fileList('template', t('template'), '.pdf,.docx'),
       demo,
     ),
     h('div', { class: 'card' },
-      h('strong', {}, 'المسار'),
+      h('strong', {}, t('path')),
       h('div', { class: 'paths compact' }, PATH_OPTIONS.map((o) => h('label', { class: `path ${o.enabled ? '' : 'disabled'}` },
         h('input', { type: 'radio', name: 'ppath', value: o.id, disabled: !o.enabled, checked: o.id === path, onchange: () => { path = o.id; } }),
-        h('span', {}, o.label), !o.enabled && h('span', { class: 'soon' }, `المرحلة ${o.phase}`)))),
-      h('button', { class: 'btn btn-primary block', onclick: () => doRun(p, path) }, 'تشغيل الفحص'),
+        h('span', {}, t(o.key)), !o.enabled && h('span', { class: 'soon' }, t('phaseN', { n: o.phase }))))),
+      h('button', { class: 'btn btn-primary block', onclick: () => doRun(p, path) }, icon('play', 16), t('runCheck')),
     ),
     runs.length > 0 && h('div', { class: 'card' },
-      h('strong', {}, 'سجل التشغيلات'),
+      h('strong', {}, t('runHistory')),
       h('ul', { class: 'vlist' }, runs.map((r) => h('li', { class: r.id === run?.id ? 'current' : '' },
         h('button', { class: 'linkbtn', onclick: () => { ui.runId = r.id; route(); } }, fmtDate(r.createdAt)),
-        h('div', { class: 'muted small' }, `${PATHS[r.options.path]?.ar || 'المراجعتان معًا'} · مخطوطة v${r.fileVersions.manuscript}${r.fileVersions.guidelines ? ` · دليل v${r.fileVersions.guidelines}` : ''}`))))),
+        h('div', { class: 'muted small' }, [
+          r.options.path === 'both' ? t('pathBoth') : tx(PATHS[r.options.path]),
+          `${t('manuscriptV')} v${r.fileVersions.manuscript}`,
+          r.fileVersions.guidelines && `${t('guidelinesV')} v${r.fileVersions.guidelines}`,
+          r.fileVersions.template && `${t('templateV')} v${r.fileVersions.template}`,
+        ].filter(Boolean).join(' · ')))))),
     h('div', { class: 'card danger' },
       h('button', { class: 'btn btn-sm btn-danger', onclick: (e) => {
         const b = e.currentTarget;
-        if (b.dataset.armed) { svc.db.deleteProject(p.id).then(() => { toast('حُذف المشروع وملفاته من هذا المتصفح.', 'ok'); location.hash = '#home'; }); return; }
-        b.dataset.armed = '1'; b.textContent = 'اضغط مرة أخرى لتأكيد الحذف النهائي';
-        setTimeout(() => { delete b.dataset.armed; b.textContent = 'حذف المشروع'; }, 4000);
-      } }, 'حذف المشروع'),
-      h('div', { class: 'muted small' }, 'يحذف المشروع وملفاته وتقاريره من هذا المتصفح. النسخ الاحتياطية التي صدّرتها لا تتأثر.'),
+        if (b.dataset.armed) { svc.db.deleteProject(p.id).then(() => { toast(t('deleted'), 'ok'); go('#home'); }); return; }
+        b.dataset.armed = '1'; b.textContent = t('confirmDelete');
+        setTimeout(() => { delete b.dataset.armed; b.textContent = t('deleteProject'); }, 4000);
+      } }, t('deleteProject')),
+      h('div', { class: 'muted small' }, t('deleteHint')),
     ),
   ];
 }
@@ -260,55 +368,51 @@ function resultsView(p, run) {
   const F = ui.filters;
   const list = run.findings.filter((f) => (F.path === 'all' || f.path === F.path) && (F.status === 'all' || f.status === F.status)
     && (F.priority === 'all' || f.priority === F.priority) && (F.follow === 'all' || fu(f) === F.follow));
-
   const count = (fn) => run.findings.filter(fn).length;
   const statusChips = Object.keys(STATUS).filter((k) => count((f) => f.status === k)).map((k) =>
-    h('button', { class: `chip st-${k} ${F.status === k ? 'on' : ''}`, onclick: () => { F.status = F.status === k ? 'all' : k; route(); } }, `${STATUS[k].ar}: ${count((f) => f.status === k)}`));
+    h('button', { class: `chip st-${k} ${F.status === k ? 'on' : ''}`, onclick: () => { F.status = F.status === k ? 'all' : k; route(); } }, `${tx(STATUS[k])}: ${count((f) => f.status === k)}`));
   const actionable = run.findings.filter((f) => !['compliant', 'not_applicable'].includes(f.status));
   const prioChips = ['high', 'medium', 'low'].filter((k) => actionable.some((f) => f.priority === k)).map((k) =>
-    h('span', { class: `chip pr-${k}` }, `أولوية ${PRIORITY[k].ar}: ${actionable.filter((f) => f.priority === k).length}`));
-
-  const failed = run.checks.filter((c) => c.status === 'failed' || c.status === 'partial' || c.status === 'skipped');
-  const sel = (key, opts) => h('select', { onchange: (e) => { F[key] = e.target.value; route(); } },
+    h('span', { class: `chip pr-${k}` }, `${t('priorityChip', { p: tx(PRIORITY[k]) })}: ${actionable.filter((f) => f.priority === k).length}`));
+  const failed = run.checks.filter((c) => ['failed', 'partial', 'skipped'].includes(c.status));
+  const sel = (key, opts) => h('select', { onchange: (e) => { F[key] = e.target.value; route(); }, 'aria-label': key },
     opts.map(([v, l]) => h('option', { value: v, selected: F[key] === v }, l)));
-
+  const cs = t('cs');
   let reportLang = p.reportLang;
+
   return [
     h('div', { class: 'card' },
       h('div', { class: 'row between wrap' },
         h('div', {},
-          h('h2', {}, 'نتيجة الفحص'),
+          h('h2', {}, t('results')),
           h('div', { class: 'muted small' }, `${fmtDate(run.createdAt)} · ${run.engineVersion} · ${run.rulesVersion}`),
         ),
-        h('div', { class: 'row gap' },
-          h('select', { onchange: (e) => { reportLang = e.target.value; } }, h('option', { value: 'ar', selected: reportLang === 'ar' }, 'تقرير بالعربية'), h('option', { value: 'en', selected: reportLang === 'en' }, 'Report in English')),
+        h('div', { class: 'row gap wrap' },
+          h('select', { onchange: (e) => { reportLang = e.target.value; }, 'aria-label': t('reportLang') }, h('option', { value: 'ar', selected: reportLang === 'ar' }, t('reportAr')), h('option', { value: 'en', selected: reportLang === 'en' }, t('reportEn'))),
           h('button', { class: 'btn btn-primary', onclick: async () => {
             const { reportBlob } = await import('./report/docx-report.js');
             const blob = await reportBlob({ project: p, run, followUps: p.followUps, lang: reportLang });
             const safe = p.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
-            download(blob, `NabilAI-report-${safe ? safe + '-' : ''}${new Date(run.createdAt).toISOString().slice(0, 10)}-${reportLang}.docx`);
-          } }, 'تنزيل التقرير (Word)'),
+            await download(blob, `NabilAI-report-${safe ? safe + '-' : ''}${new Date(run.createdAt).toISOString().slice(0, 10)}-${reportLang}.docx`);
+          } }, icon('report', 18), t('downloadReport')),
         ),
       ),
       h('div', { class: 'chips' }, statusChips, prioChips),
       failed.length > 0 && h('div', { class: 'alert alert-warn' },
-        h('strong', {}, 'فحوص لم تكتمل: '),
-        failed.map((c) => h('div', { class: 'small' }, `• ${c.name.ar}: ${CHECK_STATUS[c.status]}${c.reason ? ' — ' + c.reason.ar : ''}`)),
-        h('div', { class: 'small' }, 'الفحص المتعذر لا يعني أن المخطوطة مطابقة.')),
-      run.notes?.length > 0 && h('div', { class: 'alert alert-info' }, run.notes.map((n) => h('div', { class: 'small' }, n.ar))),
+        h('strong', {}, t('incomplete')),
+        failed.map((c) => h('div', { class: 'small' }, `• ${tx(c.name)}: ${cs[c.status]}${c.reason ? ' — ' + tx(c.reason) : ''}`)),
+        h('div', { class: 'small' }, t('incompleteNote'))),
+      run.notes?.length > 0 && h('div', { class: 'alert alert-info' }, run.notes.map((n) => h('div', { class: 'small' }, tx(n)))),
     ),
-
     h('div', { class: 'filters' },
-      sel('path', [['all', 'كل المسارات'], ['review', PATHS.review.ar], ['journal', PATHS.journal.ar]]),
-      sel('status', [['all', 'كل الحالات'], ...Object.entries(STATUS).map(([k, v]) => [k, v.ar])]),
-      sel('priority', [['all', 'كل الأولويات'], ...Object.entries(PRIORITY).map(([k, v]) => [k, v.ar])]),
-      sel('follow', [['all', 'كل حالات المتابعة'], ...Object.entries(FOLLOW).map(([k, v]) => [k, v.ar])]),
-      Object.values(F).some((v) => v !== 'all') && h('button', { class: 'linkbtn', onclick: () => { ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all' }; route(); } }, 'إلغاء المرشحات'),
+      sel('path', [['all', t('allPaths')], ['review', tx(PATHS.review)], ['journal', tx(PATHS.journal)]]),
+      sel('status', [['all', t('allStatuses')], ...Object.entries(STATUS).map(([k, v]) => [k, tx(v)])]),
+      sel('priority', [['all', t('allPriorities')], ...Object.entries(PRIORITY).map(([k, v]) => [k, tx(v)])]),
+      sel('follow', [['all', t('allFollow')], ...Object.entries(FOLLOW).map(([k, v]) => [k, tx(v)])]),
+      Object.values(F).some((v) => v !== 'all') && h('button', { class: 'linkbtn', onclick: () => { ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all' }; route(); } }, t('clearFilters')),
     ),
-
     list.length ? h('div', { class: 'findings' }, list.map((f) => findingCard(p, run, f, fu(f))))
-      : h('div', { class: 'empty' }, run.findings.length ? 'لا توجد ملاحظات تطابق المرشحات.' : 'لم تظهر ملاحظات في الفحوص المكتملة.'),
-
+      : h('div', { class: 'empty' }, run.findings.length ? t('noMatch') : t('noFindings')),
     requirementsView(run),
     checksView(run),
     coverageView(run),
@@ -319,44 +423,44 @@ function findingCard(p, run, f, follow) {
   const open = ui.open === f.key;
   const note = p.followUps[f.key]?.note || '';
   return h('article', { class: `finding ${open ? 'open' : ''}` },
-    h('div', { class: 'fhead', onclick: () => { ui.open = open ? null : f.key; route(); } },
-      h('div', { class: 'row gap wrap' },
-        h('span', { class: `chip st-${f.status}` }, STATUS[f.status].ar),
-        !['compliant', 'not_applicable'].includes(f.status) && h('span', { class: `chip pr-${f.priority}` }, PRIORITY[f.priority].ar),
-        h('span', { class: 'muted small' }, `${f.id} · ${PATHS[f.path].ar} · ${f.category.ar}`),
+    h('button', { class: 'fhead', 'aria-expanded': open ? 'true' : 'false', onclick: () => { ui.open = open ? null : f.key; route(); } },
+      h('span', { class: 'row gap wrap' },
+        h('span', { class: `chip st-${f.status}` }, tx(STATUS[f.status])),
+        !['compliant', 'not_applicable'].includes(f.status) && h('span', { class: `chip pr-${f.priority}` }, tx(PRIORITY[f.priority])),
+        h('span', { class: 'muted small' }, `${f.id} · ${tx(PATHS[f.path])} · ${tx(f.category)}`),
       ),
-      h('h3', {}, f.title.ar),
-      h('p', { class: 'fact' }, f.fact?.ar),
+      h('span', { class: 'ftitle' }, tx(f.title)),
+      h('span', { class: 'fact' }, tx(f.fact)),
     ),
     open && h('div', { class: 'fbody' },
       h('div', { class: 'fcols' },
         h('div', {},
-          f.statusReason && kv('سبب الحالة', f.statusReason.ar),
-          f.requirement && kv('شرط المجلة', f.requirement.texts
-            ? f.requirement.texts.map((t) => h('div', {}, h('q', { dir: 'auto' }, t.text), h('div', { class: 'muted small' }, `${t.label.ar} — ${t.limit.ar}`)))
-            : [h('q', { dir: 'auto' }, f.requirement.text), h('div', { class: 'muted small' }, `${f.requirement.fileName} (v${f.requirement.version}) — ${f.requirement.label.ar} — ${f.requirement.obligation.ar} — ${f.requirement.applicability.ar}`)]),
-          f.assessment && kv('التقييم التحريري', f.assessment.ar),
-          f.action && kv('الإجراء المقترح', f.action.ar),
-          f.authorData && kv('بيانات مطلوبة من المؤلف', f.authorData.ar),
-          f.scope && kv('نطاق البحث', f.scope.ar),
-          kv('طريقة التحقق', METHOD[f.method].ar),
+          f.statusReason && kv(t('statusReason'), tx(f.statusReason)),
+          f.requirement && kv(t('requirement'), f.requirement.texts
+            ? f.requirement.texts.map((x) => h('div', {}, h('q', { dir: 'auto' }, x.text), h('div', { class: 'muted small' }, `${tx(x.label)} — ${tx(x.limit)}`)))
+            : [h('q', { dir: 'auto' }, f.requirement.text), h('div', { class: 'muted small' }, [`${f.requirement.fileName} (v${f.requirement.version})`, tx(f.requirement.label), tx(f.requirement.obligation), tx(f.requirement.applicability)].filter(Boolean).join(' — '))]),
+          f.assessment && kv(t('assessment'), tx(f.assessment)),
+          f.action && kv(t('action'), tx(f.action)),
+          f.authorData && kv(t('authorData'), tx(f.authorData)),
+          f.scope && kv(t('scope'), tx(f.scope)),
+          kv(t('method'), tx(METHOD[f.method])),
           h('div', { class: 'follow' },
-            h('label', { class: 'label' }, 'المتابعة'),
-            h('select', { onchange: async (e) => { await svc.setFollowUp(p.id, f.key, { status: e.target.value }); toast('حُفظت حالة المتابعة.', 'ok'); route(); } },
-              Object.entries(FOLLOW).map(([k, v]) => h('option', { value: k, selected: follow === k }, v.ar))),
-            h('textarea', { placeholder: 'ملاحظة أو قرار المؤلف (اختياري)', dir: 'auto', value: note, onchange: async (e) => { await svc.setFollowUp(p.id, f.key, { note: e.target.value }); toast('حُفظت الملاحظة.', 'ok'); } }),
+            h('label', { class: 'label', for: `fu-${f.id}` }, t('followUp')),
+            h('select', { id: `fu-${f.id}`, onchange: async (e) => { await svc.setFollowUp(p.id, f.key, { status: e.target.value }); toast(t('followSaved'), 'ok'); route(); } },
+              Object.entries(FOLLOW).map(([k, v]) => h('option', { value: k, selected: follow === k }, tx(v)))),
+            h('textarea', { placeholder: t('notePh'), dir: 'auto', value: note, onchange: async (e) => { await svc.setFollowUp(p.id, f.key, { note: e.target.value }); toast(t('noteSaved'), 'ok'); } }),
           ),
         ),
         h('div', { class: 'evidence' },
-          h('div', { class: 'label' }, 'الأدلة'),
+          h('div', { class: 'label' }, t('evidence')),
           f.evidence.length ? f.evidence.map((e) => {
             const ctx = run.contexts?.[`${e.role}:${e.unitId}`];
             return h('div', { class: 'ev' },
-              h('div', { class: 'muted small' }, `${e.fileName} · الإصدار ${e.version}`),
-              h('div', { class: 'small strong' }, e.label.ar),
+              h('div', { class: 'muted small', dir: 'auto' }, `${e.fileName} · ${t('version')} ${e.version}`),
+              h('div', { class: 'small strong' }, tx(e.label)),
               h('blockquote', { dir: 'auto' }, highlight(ctx || e.excerpt, e.excerpt)),
             );
-          }) : h('div', { class: 'muted small' }, 'لا يوجد موضع في المخطوطة؛ انظر نطاق البحث.'),
+          }) : h('div', { class: 'muted small' }, t('noEvidence')),
         ),
       ),
     ),
@@ -368,41 +472,42 @@ function highlight(context, excerpt) {
   if (i < 0 || context === excerpt) return h('mark', {}, excerpt);
   return [context.slice(0, i), h('mark', {}, excerpt), context.slice(i + excerpt.length)];
 }
-
 const kv = (k, v) => h('div', { class: 'kv' }, h('div', { class: 'label' }, k), h('div', { class: 'val' }, v));
 
 function requirementsView(run) {
-  if (!run.files.some((f) => f.role === 'guidelines')) return null;
+  if (!run.files.some((f) => f.role === 'guidelines' || f.role === 'template')) return null;
+  const ob = t('obligation');
   return h('details', { class: 'card', open: true },
-    h('summary', {}, h('strong', {}, `شروط المجلة المستخرجة (${run.requirements.length})`)),
-    run.guidelineScope && h('div', { class: 'alert alert-info small' }, run.guidelineScope.ar),
+    h('summary', {}, h('strong', {}, t('reqsTitle', { n: run.requirements.length }))),
+    run.guidelineScope && h('div', { class: 'alert alert-info small' }, tx(run.guidelineScope)),
     run.requirements.length
-      ? h('table', { class: 'tbl' },
-        h('thead', {}, h('tr', {}, ['البند', 'نص الشرط الأصلي', 'الموضع', 'النوع', 'الحد', 'الانطباق'].map((t) => h('th', {}, t)))),
+      ? h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+        h('thead', {}, h('tr', {}, [t('reqItem'), t('reqText'), t('reqLoc'), t('reqType'), t('reqLimit'), t('reqApplies')].map((x) => h('th', {}, x)))),
         h('tbody', {}, run.requirements.map((r) => h('tr', {},
-          h('td', {}, r.topic.ar), h('td', { dir: 'auto' }, r.textOriginal), h('td', {}, `${r.source.label.ar}`),
-          h('td', {}, { mandatory: 'إلزامي', recommended: 'موصى به', unspecified: 'غير محدد' }[r.obligation]),
-          h('td', {}, describeLimit(r, 'ar')), h('td', {}, `${r.applicability.applies ? 'ينطبق' : 'لا ينطبق'} — ${r.applicability.ar}`)))))
-      : h('div', { class: 'muted small' }, 'لم يُستخرج أي شرط.'),
+          h('td', {}, tx(r.topic)), h('td', { dir: 'auto' }, r.textOriginal), h('td', { dir: 'auto' }, `${r.source.fileName} — ${tx(r.source.label)}`),
+          h('td', {}, ob[r.obligation]), h('td', {}, describeLimit(r, getLang())),
+          h('td', {}, `${r.applicability.applies ? t('applies') : t('notApplies')} — ${tx(r.applicability)}`))))))
+      : h('div', { class: 'muted small' }, t('noReqs')),
   );
 }
 
 function checksView(run) {
+  const cs = t('cs');
   return h('details', { class: 'card' },
-    h('summary', {}, h('strong', {}, 'الفحوص ونطاقها')),
-    h('table', { class: 'tbl' },
-      h('thead', {}, h('tr', {}, ['الفحص', 'الحالة', 'النطاق / السبب'].map((t) => h('th', {}, t)))),
-      h('tbody', {}, run.checks.map((c) => h('tr', {}, h('td', {}, c.name.ar), h('td', {}, h('span', { class: `cs cs-${c.status}` }, CHECK_STATUS[c.status])), h('td', {}, [c.scope?.ar, c.reason?.ar].filter(Boolean).join(' — ') || '—'))))),
-    h('div', { class: 'muted small' }, `الملفات: ${run.files.map((f) => `${f.fileName} (v${f.version}, ${f.sha256.slice(0, 10)}…)`).join(' · ')}`),
+    h('summary', {}, h('strong', {}, t('checksTitle'))),
+    h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+      h('thead', {}, h('tr', {}, [t('check'), t('status'), t('scopeReason')].map((x) => h('th', {}, x)))),
+      h('tbody', {}, run.checks.map((c) => h('tr', {}, h('td', {}, tx(c.name)), h('td', {}, h('span', { class: `cs cs-${c.status}` }, cs[c.status])), h('td', {}, [tx(c.scope), tx(c.reason)].filter(Boolean).join(' — ') || '—')))))),
+    h('div', { class: 'muted small', dir: 'auto' }, `${t('files')}: ${run.files.map((f) => `${f.fileName} (v${f.version}, ${f.sha256.slice(0, 10)}…)`).join(' · ')}`),
   );
 }
 
 function coverageView(run) {
-  const items = [...(run.coverage.manuscript || []).map((l) => ['المخطوطة', l.ar]), ...(run.coverage.guidelines || []).map((l) => ['الدليل', l.ar])];
+  const items = [...(run.coverage.manuscript || []).map((l) => [t('srcManuscript'), tx(l)]), ...(run.coverage.guidelines || []).map((l) => [t('srcGuidelines'), tx(l)])];
   return h('details', { class: 'card', open: (run.coverage.guidelines || []).length > 0 },
-    h('summary', {}, h('strong', {}, `حدود التغطية وما تعذر التحقق منه (${items.length + (run.unverified?.length || 0)})`)),
-    h('ul', { class: 'limits' }, items.map(([src, t]) => h('li', {}, h('span', { class: 'chip' }, src), ' ', t))),
-    run.unverified?.length > 0 && h('div', { class: 'alert alert-err small' }, 'ملاحظات حُجبت لفشل التحقق من أدلتها: ', run.unverified.map((u) => `${u.title.ar} (${u.problems.join(', ')})`).join('؛ ')),
+    h('summary', {}, h('strong', {}, t('coverageTitle', { n: items.length + (run.unverified?.length || 0) }))),
+    h('ul', { class: 'limits' }, items.map(([src, x]) => h('li', {}, h('span', { class: 'chip' }, src), ' ', x))),
+    run.unverified?.length > 0 && h('div', { class: 'alert alert-err small' }, t('withheld'), run.unverified.map((u) => `${tx(u.title)} (${u.problems.join(', ')})`).join('; ')),
   );
 }
 
@@ -417,10 +522,11 @@ async function route() {
 window.addEventListener('hashchange', () => { ui.keepScroll = false; route(); });
 
 async function render() {
-  // مسارات بسيطة متوافقة مع معاينة Claude: #home ، #new ، #p-<id>
+  // مسارات بسيطة متوافقة مع معاينة Claude: #home ، #new ، #backup ، #p-<id>
   const name = (location.hash || '#home').slice(1);
   try {
     if (name === 'new') viewNew();
+    else if (name === 'backup') viewBackup();
     else if (name.startsWith('p-')) {
       const id = name.slice(2);
       if (ui.lastProject !== id) { ui.lastProject = id; ui.runId = null; ui.open = null; ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all' }; }
@@ -429,8 +535,9 @@ async function render() {
     } else await viewHome();
   } catch (e) {
     console.error(e);
-    shell(h('div', { class: 'alert alert-err' }, 'حدث خطأ غير متوقع في الواجهة. بياناتك محفوظة في هذا المتصفح.'));
+    shell(h('div', { class: 'alert alert-err' }, t('uiError')));
   }
 }
+
 ui.keepScroll = false;
-route();
+route().then(() => { if (lsGet(GUIDE_KEY) == null) openGuide(); });

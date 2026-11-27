@@ -6,6 +6,9 @@ import { extractRequirements } from './guidelines.js';
 import { checkKeywords } from './checks/keywords.js';
 import { checkFigures } from './checks/figures.js';
 import { checkRatios } from './checks/ratios.js';
+import { checkCitations } from './checks/citations.js';
+import { checkWordLimits } from './checks/wordcount.js';
+import { checkSections, checkDeclarations, checkCausalLanguage } from './checks/structure.js';
 import { verifyAll } from './verify.js';
 import { ENGINE_VERSION, RULES_VERSION, ARTICLE_TYPES, resetIds } from './model.js';
 
@@ -18,19 +21,26 @@ export async function readAny(buf, meta, pdfjs) {
 const CHECK_NAMES = {
   read_manuscript: { ar: 'قراءة المخطوطة', en: 'Read manuscript' },
   read_guidelines: { ar: 'قراءة دليل المؤلفين', en: 'Read author guidelines' },
+  read_template: { ar: 'قراءة قالب المجلة', en: 'Read journal template' },
   extract_requirements: { ar: 'استخراج شروط المجلة', en: 'Extract journal requirements' },
   figures_tables: { ar: 'إحالات الأشكال والجداول وتسمياتها', en: 'Figure/table citations and captions' },
   ratios: { ar: 'اتساق النسب بين الملخص والجداول', en: 'Percentages: abstract vs tables' },
+  citations: { ar: 'الاستشهادات مقابل قائمة المراجع', en: 'Citations vs reference list' },
+  sections: { ar: 'أقسام المخطوطة حسب نوع المقال', en: 'Sections by article type' },
+  declarations: { ar: 'الإقرارات', en: 'Declarations' },
+  causal: { ar: 'اللغة السببية في الاستنتاج', en: 'Causal wording in conclusions' },
   keywords: { ar: 'حد الكلمات المفتاحية', en: 'Keyword limit' },
   keywords_count: { ar: 'عدّ الكلمات المفتاحية', en: 'Keyword count' },
+  word_limits: { ar: 'حدود عدد الكلمات (الملخص والنص)', en: 'Word limits (abstract and main text)' },
 };
 
 /**
  * @param input.manuscript {buf, fileName, version, sha256}
  * @param input.guidelines {buf, fileName, version, sha256} | null
+ * @param input.template {buf, fileName, version, sha256} | null   قالب المجلة أو قائمة التحقق (اختياري)
  * @param input.options {path:'review'|'journal'|'both', articleType, reportLang, journalName}
  */
-export async function runAnalysis({ manuscript, guidelines, options, pdfjs, pdfOptions = {} }) {
+export async function runAnalysis({ manuscript, guidelines, template = null, options, pdfjs, pdfOptions = {} }) {
   resetIds();
   const doReview = options.path === 'review' || options.path === 'both';
   const doJournal = options.path === 'journal' || options.path === 'both';
@@ -45,11 +55,17 @@ export async function runAnalysis({ manuscript, guidelines, options, pdfjs, pdfO
     coverage: { manuscript: [], guidelines: [] }, info: {}, notes,
   };
   const check = (id, status, extra = {}) => checks.push({ id, name: CHECK_NAMES[id], status, ...extra });
+  const run = (id, fn) => {
+    try { return fn(); } catch (e) {
+      check(id, 'failed', { reason: { ar: `خطأ داخلي في الفحص: ${e.message}. هذا لا يعني أن المخطوطة مطابقة.`, en: `Internal error: ${e.message}. This does not mean the manuscript complies.` } });
+      return null;
+    }
+  };
 
   const at = ARTICLE_TYPES[options.articleType] || ARTICLE_TYPES.other;
   if (!at.supported) {
     notes.push({
-      ar: 'نوع المقال المختار غير مدعوم بعد بقواعد خاصة. شُغّلت الفحوص العامة فقط (الأشكال والجداول، اتساق النسب، الكلمات المفتاحية)، ولم تُطبق متطلبات خاصة بنوع مقال.',
+      ar: 'نوع المقال المختار غير مدعوم بعد بقواعد خاصة. شُغّلت الفحوص العامة فقط، ولم تُطبق متطلبات الأقسام أو الإقرارات الخاصة بنوع مقال.',
       en: 'The selected article type is not yet supported with type-specific rules. Only general checks were run.',
     });
   }
@@ -65,78 +81,113 @@ export async function runAnalysis({ manuscript, guidelines, options, pdfjs, pdfO
     check('read_manuscript', 'done', { scope: { ar: `${ms.stats.paragraphs} فقرة، ${ms.stats.tables} جدول`, en: `${ms.stats.paragraphs} paragraphs, ${ms.stats.tables} tables` } });
   } catch (e) {
     check('read_manuscript', 'failed', { reason: { ar: e.messageAr || 'تعذرت قراءة المخطوطة.', en: e.message } });
-    return result; // بدون مخطوطة لا توجد فحوص
+    return result;
   }
 
-  // 2) الدليل
-  let guide = null;
-  if (doJournal) {
-    if (!guidelines) {
-      check('read_guidelines', 'skipped', { reason: { ar: 'لم يُرفع دليل المؤلفين؛ مسار المطابقة يحتاجه.', en: 'No author guidelines uploaded.' } });
-    } else {
-      try {
-        const gmap = await readAny(guidelines.buf, { fileName: guidelines.fileName, version: guidelines.version, ...pdfOptions }, pdfjs);
-        maps.guidelines = gmap;
-        result.files.push({ role: 'guidelines', fileName: guidelines.fileName, version: guidelines.version, sha256: guidelines.sha256, bytes: guidelines.buf.byteLength });
-        result.coverage.guidelines = gmap.limitations.filter((l) => l.code !== 'headers' && l.code !== 'pages');
-        check('read_guidelines', gmap.fullyUnreadable ? 'partial' : 'done', {
-          scope: gmap.kind === 'pdf' ? { ar: `${gmap.pageCount} صفحة، تعذرت قراءة ${gmap.unreadablePages.length}`, en: `${gmap.pageCount} pages, ${gmap.unreadablePages.length} unreadable` } : { ar: `${gmap.stats.paragraphs} فقرة`, en: `${gmap.stats.paragraphs} paragraphs` },
-          reason: gmap.fullyUnreadable ? { ar: 'لم يُستخرج أي نص (يبدو ممسوحًا ضوئيًا).', en: 'No text extracted (appears scanned).' } : null,
-        });
-        const extraction = gmap.fullyUnreadable ? { requirements: [], scope: null } : extractRequirements(gmap, { articleType: options.articleType });
-        guide = { map: gmap, extraction };
-        result.requirements = extraction.requirements;
-        result.guidelineScope = extraction.scope;
-        check('extract_requirements', gmap.fullyUnreadable ? 'failed' : 'done', {
-          scope: extraction.scope ? { ar: extraction.scope.ar, en: extraction.scope.en } : null,
-          reason: gmap.fullyUnreadable ? { ar: 'الدليل غير مقروء.', en: 'Guidelines unreadable.' } : null,
-        });
-      } catch (e) {
-        check('read_guidelines', 'failed', { reason: { ar: e.messageAr || 'تعذرت قراءة الدليل.', en: e.message } });
-      }
-    }
-  }
-
-  // 3) الفحوص
-  const run = (id, fn) => {
-    try { return fn(); } catch (e) {
-      check(id, 'failed', { reason: { ar: `خطأ داخلي في الفحص: ${e.message}. هذا لا يعني أن المخطوطة مطابقة.`, en: `Internal error: ${e.message}. This does not mean the manuscript complies.` } });
-      return null;
+  // 2) الدليل والقالب
+  const guides = [];
+  const readSource = async (file, role, checkId, label) => {
+    try {
+      const gmap = await readAny(file.buf, { fileName: file.fileName, version: file.version, ...pdfOptions }, pdfjs);
+      maps[role] = gmap;
+      result.files.push({ role, fileName: file.fileName, version: file.version, sha256: file.sha256, bytes: file.buf.byteLength });
+      const lims = gmap.limitations.filter((l) => l.code !== 'headers' && l.code !== 'pages').map((l) => ({ ...l, ar: `${label.ar}: ${l.ar}`, en: `${label.en}: ${l.en}` }));
+      result.coverage.guidelines.push(...lims);
+      check(checkId, gmap.fullyUnreadable ? 'partial' : 'done', {
+        scope: gmap.kind === 'pdf' ? { ar: `${gmap.pageCount} صفحة، تعذرت قراءة ${gmap.unreadablePages.length}`, en: `${gmap.pageCount} pages, ${gmap.unreadablePages.length} unreadable` } : { ar: `${gmap.stats.paragraphs} فقرة`, en: `${gmap.stats.paragraphs} paragraphs` },
+        reason: gmap.fullyUnreadable ? { ar: 'لم يُستخرج أي نص (يبدو ممسوحًا ضوئيًا).', en: 'No text extracted (appears scanned).' } : null,
+      });
+      const extraction = gmap.fullyUnreadable ? { requirements: [], scope: null } : extractRequirements(gmap, { articleType: options.articleType, role });
+      guides.push({ role, map: gmap, extraction });
+    } catch (e) {
+      check(checkId, 'failed', { reason: { ar: e.messageAr || 'تعذرت قراءة الملف.', en: e.message } });
     }
   };
+  if (doJournal) {
+    if (!guidelines) check('read_guidelines', 'skipped', { reason: { ar: 'لم يُرفع دليل المؤلفين؛ مسار المطابقة يحتاجه.', en: 'No author guidelines uploaded.' } });
+    else await readSource(guidelines, 'guidelines', 'read_guidelines', { ar: 'الدليل', en: 'Guidelines' });
+    if (template) await readSource(template, 'template', 'read_template', { ar: 'القالب', en: 'Template' });
+    const g = guides.find((x) => x.role === 'guidelines');
+    if (guides.length) {
+      result.requirements = guides.flatMap((x) => x.extraction.requirements);
+      result.guidelineScope = guides.find((x) => x.extraction.scope)?.extraction.scope || null;
+      const allUnreadable = guides.every((x) => x.map.fullyUnreadable);
+      check('extract_requirements', allUnreadable ? 'failed' : 'done', {
+        scope: result.guidelineScope ? { ar: `${result.requirements.length} بند. ${result.guidelineScope.ar}`, en: `${result.requirements.length} item(s). ${result.guidelineScope.en}` } : null,
+        reason: allUnreadable ? { ar: 'الملفات المرفوعة غير مقروءة.', en: 'Uploaded sources are unreadable.' } : null,
+      });
+    }
+    void g;
+  }
+  const guide = guides.find((x) => x.role === 'guidelines') || null;
 
+  // 3) فحوص المراجعة
   if (doReview) {
     const fig = run('figures_tables', () => checkFigures(ms));
     if (fig) { findings.push(...fig.findings); result.info.figures = fig.info; check('figures_tables', 'done', { scope: { ar: 'كل فقرات المخطوطة عدا قائمة المراجع', en: 'All manuscript paragraphs except references' } }); }
+
     const rat = run('ratios', () => checkRatios(ms));
     if (rat) {
       findings.push(...rat.findings);
       result.info.ratios = rat.info;
-      const none = !rat.info.abstractParagraphs || !rat.info.tablePercentCells;
-      check('ratios', none ? 'partial' : 'done', {
-        scope: { ar: `قورنت ${rat.info.compared} قيمة من الملخص بصفوف جداول مطابقة الاسم`, en: `${rat.info.compared} abstract value(s) compared with matching table rows` },
-        reason: none ? { ar: !rat.info.abstractParagraphs ? 'لم يُتعرف على قسم الملخص.' : 'لا توجد نسب مئوية في جداول المستند المقروءة.', en: !rat.info.abstractParagraphs ? 'Abstract not identified.' : 'No percentages in readable tables.' } : null,
+      const noAbs = !rat.info.abstractParagraphs;
+      check('ratios', noAbs ? 'partial' : 'done', {
+        scope: rat.info.tablePercentCells
+          ? { ar: `قورنت ${rat.info.compared} قيمة من الملخص بصفوف جداول مطابقة الاسم`, en: `${rat.info.compared} abstract value(s) compared with matching table rows` }
+          : { ar: 'لا توجد نسب مئوية في جداول المستند المقروءة؛ لا شيء للمقارنة', en: 'No percentages in readable tables; nothing to compare' },
+        reason: noAbs ? { ar: 'لم يُتعرف على قسم الملخص.', en: 'Abstract not identified.' } : null,
       });
+    }
+
+    const cit = run('citations', () => checkCitations(ms));
+    if (cit) {
+      findings.push(...cit.findings);
+      result.info.citations = cit.info;
+      if (cit.limitation) { result.coverage.manuscript.push({ ...cit.limitation, impact: 'citations' }); check('citations', 'partial', { reason: { ar: cit.limitation.ar, en: cit.limitation.en } }); }
+      else check('citations', 'done', { scope: { ar: `${cit.info.citations} إحالة، ${cit.info.references} مرجعًا`, en: `${cit.info.citations} citation(s), ${cit.info.references} reference(s)` } });
+    }
+
+    if (at.supported) {
+      const sec = run('sections', () => checkSections(ms, { articleType: options.articleType }));
+      if (sec) { findings.push(...sec.findings); result.info.sections = sec.info; check('sections', 'done'); }
+    } else check('sections', 'skipped', { reason: { ar: 'نوع المقال غير مدعوم بقواعد أقسام بعد.', en: 'No section rules for this article type yet.' } });
+
+    const cau = run('causal', () => checkCausalLanguage(ms));
+    if (cau) { findings.push(...cau.findings); check('causal', 'done', { scope: { ar: 'خاتمة المقال وجزء الاستنتاج في الملخص؛ بحث عن أفعال سببية صريحة فقط', en: 'Conclusion section and abstract conclusion; explicit causal verbs only' } }); }
+  }
+
+  // الإقرارات: مراجعة عامة، وتصبح شرط مجلة إذا ذكرها الدليل
+  if (at.supported || result.requirements.some((r) => r.key === 'declaration')) {
+    const dec = run('declarations', () => checkDeclarations(ms, { articleType: options.articleType, requirements: doJournal ? result.requirements : [], guides }));
+    if (dec) {
+      const keep = dec.findings.filter((f) => (f.path === 'review' ? doReview : doJournal));
+      findings.push(...keep);
+      result.info.declarations = dec.info;
+      check('declarations', 'done', { scope: { ar: `موجود: ${dec.info.present.length}، متوقع: ${dec.info.expected.length}`, en: `Present: ${dec.info.present.length}, expected: ${dec.info.expected.length}` } });
     }
   }
 
-  const kwRes = run('keywords', () => checkKeywords(ms, doJournal && guide ? guide : null, { articleType: options.articleType }));
+  // 4) مطابقة المجلة
+  const kwRes = run('keywords', () => checkKeywords(ms, doJournal && guide ? guide : null, { articleType: options.articleType, extraRequirements: result.requirements }));
   if (kwRes) {
     result.info.keywords = kwRes.info;
     if (doJournal && guide) { findings.push(...kwRes.findings); check('keywords', 'done'); }
     else if (doJournal) check('keywords', 'skipped', { reason: { ar: 'لا يوجد دليل مؤلفين مقروء.', en: 'No readable guidelines.' } });
     if (doReview) check('keywords_count', 'done', { scope: kwRes.info.found ? { ar: `العدد: ${kwRes.info.count}`, en: `Count: ${kwRes.info.count}` } : { ar: 'لم يُعثر على قائمة كلمات مفتاحية', en: 'No keyword list found' } });
   }
+  if (doJournal && guides.length) {
+    const wl = run('word_limits', () => checkWordLimits(ms, guides, result.requirements));
+    if (wl) { findings.push(...wl.findings); result.info.words = wl.info; check('word_limits', 'done', { scope: { ar: `الملخص ${wl.info.abstract.withLabels} كلمة، أقسام النص ${wl.info.main.body} كلمة`, en: `Abstract ${wl.info.abstract.withLabels} words, body ${wl.info.main.body} words` } }); }
+  }
 
-  // 4) التحقق من الأدلة
+  // 5) التحقق من الأدلة
   const { verified, rejected } = verifyAll(findings, maps);
   result.findings = verified;
-  // سياق كل دليل (نص الموضع كاملًا) لعرضه بجوار الملاحظة
+  result.unverified = rejected.map((r) => ({ id: r.finding.id, key: r.finding.key, title: r.finding.title, problems: r.problems }));
   result.contexts = {};
   for (const f of verified) for (const e of f.evidence) {
     const u = maps[e.role]?.units[e.unitId];
     if (u) result.contexts[`${e.role}:${e.unitId}`] = u.text.length > 2000 ? u.text.slice(0, 2000) + '…' : u.text;
   }
-  result.unverified = rejected.map((r) => ({ id: r.finding.id, key: r.finding.key, title: r.finding.title, problems: r.problems }));
   return result;
 }

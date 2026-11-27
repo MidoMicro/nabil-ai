@@ -1,0 +1,157 @@
+// الترجمة واتجاه الواجهة. اللغة تُحفظ في المتصفح، وتغيّر dir/lang للصفحة كلها.
+const KEY = 'nabil-lang';
+
+const T = {
+  ar: {
+    appTagline: 'مساعد أكاديمي لمراجعة المخطوطات وتجهيزها للنشر',
+    devBadge: 'نسخة تطوير — المرحلة 2',
+    safeBadge: 'المعالجة على جهازك',
+    safeTitle: 'لا تُرسل الملفات إلى أي خادم. القراءة والفحص يتمان داخل هذا المتصفح.',
+    footer: 'كل الفحوص في هذه المرحلة برمجية، ولا يُستخدم أي نموذج ذكاء اصطناعي. الملفات تُحفظ في هذا المتصفح فقط.',
+    langSwitch: 'English', langSwitchShort: 'EN', langSwitchTitle: 'Switch to English',
+    // الشريط
+    navHome: 'مشاريعي', navNew: 'مشروع جديد', navDemo: 'تجربة', navGuide: 'خطوات العمل', navBackup: 'نسخ احتياطي',
+    // الرئيسية
+    heroTitle: 'راجع مخطوطتك وطابقها مع شروط المجلة قبل التقديم',
+    heroText: 'ارفع المخطوطة (DOCX) ودليل المؤلفين للمجلة، وستحصل على ملاحظات مسندة بموضعها في الملف، مع ما تعذر التحقق منه بوضوح.',
+    newProject: 'مشروع جديد', tryDemo: 'تجربة بملفات اصطناعية', howItWorks: 'كيف يعمل؟',
+    myProjects: 'مشاريعي', noProjects: 'لا توجد مشاريع بعد. ابدأ مشروعًا جديدًا أو جرّب الملفات الاصطناعية.',
+    synthetic: 'اصطناعي', updated: 'آخر تحديث', runs: 'تشغيل',
+    noPersist: 'تعذر استخدام التخزين الدائم في هذا المتصفح (ربما وضع التصفح الخاص). ستُفقد المشاريع عند إغلاق الصفحة؛ صدّر نسخة احتياطية قبل الإغلاق.',
+    // نسخ احتياطي
+    backupTitle: 'النسخ الاحتياطي', backupText: 'مشاريعك محفوظة في هذا المتصفح فقط. صدّر نسخة احتياطية لنقلها إلى جهاز آخر أو للاحتفاظ بها.',
+    exportBackup: 'تصدير نسخة احتياطية', importBackup: 'استيراد نسخة', exported: 'نُزّلت النسخة الاحتياطية. تحتوي ملفاتك؛ احفظها في مكان آمن.', imported: 'استُعيد {n} مشروع.', importFailed: 'تعذر استيراد النسخة الاحتياطية.',
+    // مشروع جديد
+    newTitle: 'مشروع جديد', projectName: 'اسم المشروع', projectNamePh: 'مثال: دراسة عدوى الجروح', articleType: 'نوع المقال', reportLang: 'لغة التقرير',
+    journal: 'المجلة المستهدفة (اختياري)', manuscript: 'المخطوطة', chooseManuscript: 'اختر ملف المخطوطة', manuscriptHint: 'DOCX فقط — يُحفظ الأصل دون تعديل',
+    guidelines: 'دليل المؤلفين', chooseGuidelines: 'اختر ملف الدليل', guidelinesHint: 'PDF أو DOCX — بالنسخة التي اخترتها من موقع المجلة',
+    template: 'قالب المجلة أو قائمة التحقق (اختياري)', chooseTemplate: 'اختر ملف القالب', templateHint: 'PDF أو DOCX — يُقارن بالدليل ويُظهر أي تعارض',
+    path: 'المسار', soonPhase: 'قريبًا — المرحلة {n}', phaseN: 'المرحلة {n}',
+    createRun: 'إنشاء المشروع وتشغيل الفحص', cancel: 'إلغاء',
+    errNoManuscript: 'ارفع المخطوطة بصيغة DOCX.', errNoGuidelines: 'مسار مطابقة شروط المجلة يحتاج دليل المؤلفين (PDF أو DOCX).',
+    pathReview: 'مراجعة المخطوطة', pathJournal: 'مطابقة شروط المجلة', pathBoth: 'تشغيل المراجعتين معًا', pathPrepare: 'تجهيز المخطوطة بعد اعتماد التعديلات', pathCompare: 'مقارنة النسخ ومطابقة الرد على المحكّمين', pathPackage: 'فحص حزمة التقديم',
+    // المشروع
+    notFound: 'المشروع غير موجود في هذا المتصفح.', syntheticBanner: 'معاينة الاختبار — هذا المشروع مبني على ملفات اصطناعية لا تمثل بيانات حقيقية.',
+    staleBanner: 'رُفع إصدار جديد من: {list}. النتائج المعروضة تخص الإصدارات السابقة؛ أعد تشغيل الفحص.',
+    oldRunBanner: 'تعرض تشغيلًا سابقًا ({date}) مرتبطًا بإصدارات ملفاته.', showLatest: 'عرض أحدث تشغيل',
+    notRunYet: 'لم يُشغّل الفحص بعد. اختر المسار ثم اضغط «تشغيل الفحص».', running: 'جارٍ قراءة الملفات وتشغيل الفحوص على جهازك…', runDone: 'اكتمل التشغيل.',
+    uploadNew: 'رفع إصدار جديد', notUploaded: 'لم يُرفع بعد.', version: 'الإصدار', current: 'الحالي', versionAdded: 'أضيف الإصدار {n}. التقارير السابقة باقية مرتبطة بإصداراتها.',
+    quickFiles: 'ملفات اختبار سريعة', quickFilesHint: 'تُرفع كإصدار جديد لتجربة معايير القبول.',
+    unsupportedType: 'نوع المقال غير مدعوم بعد بقواعد خاصة؛ ستُشغّل الفحوص العامة فقط.',
+    runCheck: 'تشغيل الفحص', runHistory: 'سجل التشغيلات', manuscriptV: 'مخطوطة', guidelinesV: 'دليل', templateV: 'قالب',
+    deleteProject: 'حذف المشروع', confirmDelete: 'اضغط مرة أخرى لتأكيد الحذف النهائي', deleteHint: 'يحذف المشروع وملفاته وتقاريره من هذا المتصفح. النسخ الاحتياطية التي صدّرتها لا تتأثر.', deleted: 'حُذف المشروع وملفاته من هذا المتصفح.',
+    // النتائج
+    results: 'نتيجة الفحص', reportAr: 'تقرير بالعربية', reportEn: 'Report in English', downloadReport: 'تنزيل التقرير (Word)', downloadFailed: 'تعذر تنزيل الملف في هذه المعاينة.',
+    incomplete: 'فحوص لم تكتمل: ', incompleteNote: 'الفحص المتعذر لا يعني أن المخطوطة مطابقة.', priorityChip: 'أولوية {p}',
+    allPaths: 'كل المسارات', allStatuses: 'كل الحالات', allPriorities: 'كل الأولويات', allFollow: 'كل حالات المتابعة', clearFilters: 'إلغاء المرشحات',
+    noMatch: 'لا توجد ملاحظات تطابق المرشحات.', noFindings: 'لم تظهر ملاحظات في الفحوص المكتملة.',
+    statusReason: 'سبب الحالة', requirement: 'شرط المجلة', assessment: 'التقييم التحريري', action: 'الإجراء المقترح', authorData: 'بيانات مطلوبة من المؤلف', scope: 'نطاق البحث', method: 'طريقة التحقق',
+    followUp: 'المتابعة', notePh: 'ملاحظة أو قرار المؤلف (اختياري)', followSaved: 'حُفظت حالة المتابعة.', noteSaved: 'حُفظت الملاحظة.',
+    evidence: 'الأدلة', noEvidence: 'لا يوجد موضع في المخطوطة؛ انظر نطاق البحث.',
+    reqsTitle: 'شروط المجلة المستخرجة ({n})', reqItem: 'البند', reqText: 'نص الشرط الأصلي', reqLoc: 'الموضع', reqType: 'النوع', reqLimit: 'الحد', reqApplies: 'الانطباق', applies: 'ينطبق', notApplies: 'لا ينطبق', noReqs: 'لم يُستخرج أي شرط.',
+    checksTitle: 'الفحوص ونطاقها', check: 'الفحص', status: 'الحالة', scopeReason: 'النطاق / السبب', files: 'الملفات',
+    coverageTitle: 'حدود التغطية وما تعذر التحقق منه ({n})', srcManuscript: 'المخطوطة', srcGuidelines: 'الدليل/القالب', withheld: 'ملاحظات حُجبت لفشل التحقق من أدلتها: ',
+    cs: { done: 'اكتمل', partial: 'اكتمل جزئيًا', failed: 'تعذر', skipped: 'لم يُشغّل' },
+    obligation: { mandatory: 'إلزامي', recommended: 'موصى به', unspecified: 'غير محدد' },
+    uiError: 'حدث خطأ غير متوقع في الواجهة. بياناتك محفوظة في هذا المتصفح.',
+    sampleLoadFailed: 'تعذر تحميل الملف الاصطناعي.',
+    // الإنفوجراف
+    guideTitle: 'كيف يعمل Nabil AI؟', guideSub: 'ست خطوات من رفع المخطوطة حتى تقرير جاهز للمتابعة',
+    steps: [
+      ['أنشئ مشروعًا', 'سمِّ المشروع، واختر نوع المقال والمجلة المستهدفة ولغة التقرير.'],
+      ['ارفع الملفات', 'المخطوطة بصيغة DOCX، ودليل المؤلفين PDF أو DOCX، والقالب إن وُجد.'],
+      ['اختر المسار', 'مراجعة المخطوطة، أو مطابقة شروط المجلة، أو الاثنين معًا.'],
+      ['شغّل الفحص', 'تُقرأ الملفات وتُفحص على جهازك، دون إرسالها إلى أي خادم.'],
+      ['راجع الملاحظات', 'لكل ملاحظة موضعها في الملف ومقتطف مطابق وحالتها والإجراء المقترح.'],
+      ['تابع ونزّل التقرير', 'حدّث حالة كل ملاحظة، ثم نزّل تقرير Word بالعربية أو الإنجليزية.'],
+    ],
+    guidePrivacy: 'ملفاتك لا تغادر جهازك. البرنامج لا يخترع مراجع أو أرقامًا، وما لم يستطع التحقق منه يُعرض بوضوح.',
+    guideStart: 'ابدأ مشروعًا', guideDemo: 'جرّب بملفات اصطناعية', guideClose: 'إغلاق', guideDontShow: 'لا تُظهر هذه الخطوات تلقائيًا عند الفتح',
+  },
+  en: {
+    appTagline: 'An academic assistant for reviewing manuscripts and preparing them for publication',
+    devBadge: 'Development build — Phase 2',
+    safeBadge: 'Processed on your device',
+    safeTitle: 'Files are never sent to a server. Reading and checking happen inside this browser.',
+    footer: 'All checks in this phase are programmatic; no AI model is used. Files are stored in this browser only.',
+    langSwitch: 'العربية', langSwitchShort: 'ع', langSwitchTitle: 'التبديل إلى العربية',
+    navHome: 'Projects', navNew: 'New project', navDemo: 'Try it', navGuide: 'How it works', navBackup: 'Backup',
+    heroTitle: 'Check your manuscript against the journal’s requirements before you submit',
+    heroText: 'Upload your manuscript (DOCX) and the journal’s author guidelines to get findings tied to their exact location in the file, with anything that could not be verified stated clearly.',
+    newProject: 'New project', tryDemo: 'Try with synthetic files', howItWorks: 'How it works',
+    myProjects: 'My projects', noProjects: 'No projects yet. Start a new project or try the synthetic files.',
+    synthetic: 'Synthetic', updated: 'Updated', runs: 'run(s)',
+    noPersist: 'Persistent storage is unavailable in this browser (private mode?). Projects will be lost when the page closes; export a backup first.',
+    backupTitle: 'Backup', backupText: 'Your projects are stored in this browser only. Export a backup to move them to another device or keep a copy.',
+    exportBackup: 'Export backup', importBackup: 'Import backup', exported: 'Backup downloaded. It contains your files; keep it somewhere safe.', imported: '{n} project(s) restored.', importFailed: 'Could not import the backup.',
+    newTitle: 'New project', projectName: 'Project name', projectNamePh: 'e.g. Wound infection study', articleType: 'Article type', reportLang: 'Report language',
+    journal: 'Target journal (optional)', manuscript: 'Manuscript', chooseManuscript: 'Choose the manuscript file', manuscriptHint: 'DOCX only — the original is kept unchanged',
+    guidelines: 'Author guidelines', chooseGuidelines: 'Choose the guidelines file', guidelinesHint: 'PDF or DOCX — the version you chose from the journal site',
+    template: 'Journal template or checklist (optional)', chooseTemplate: 'Choose the template file', templateHint: 'PDF or DOCX — compared with the guidelines; conflicts are shown',
+    path: 'Path', soonPhase: 'Coming — Phase {n}', phaseN: 'Phase {n}',
+    createRun: 'Create project and run checks', cancel: 'Cancel',
+    errNoManuscript: 'Upload the manuscript as DOCX.', errNoGuidelines: 'Journal compliance needs the author guidelines (PDF or DOCX).',
+    pathReview: 'Manuscript review', pathJournal: 'Journal compliance', pathBoth: 'Run both reviews', pathPrepare: 'Prepare manuscript after approving edits', pathCompare: 'Compare versions & reviewer response', pathPackage: 'Submission package check',
+    notFound: 'Project not found in this browser.', syntheticBanner: 'Test preview — this project uses synthetic files, not real data.',
+    staleBanner: 'A new version was uploaded: {list}. Results shown are for earlier versions; re-run the checks.',
+    oldRunBanner: 'Showing an earlier run ({date}) linked to its file versions.', showLatest: 'Show latest run',
+    notRunYet: 'Checks have not run yet. Choose a path and press “Run checks”.', running: 'Reading files and running checks on your device…', runDone: 'Run complete.',
+    uploadNew: 'Upload new version', notUploaded: 'Not uploaded yet.', version: 'Version', current: 'current', versionAdded: 'Version {n} added. Earlier reports stay linked to their versions.',
+    quickFiles: 'Quick test files', quickFilesHint: 'Uploaded as a new version to try the acceptance criteria.',
+    unsupportedType: 'Article type not yet supported with specific rules; only general checks will run.',
+    runCheck: 'Run checks', runHistory: 'Run history', manuscriptV: 'manuscript', guidelinesV: 'guidelines', templateV: 'template',
+    deleteProject: 'Delete project', confirmDelete: 'Press again to confirm permanent deletion', deleteHint: 'Deletes the project, its files and reports from this browser. Exported backups are not affected.', deleted: 'Project and files deleted from this browser.',
+    results: 'Results', reportAr: 'تقرير بالعربية', reportEn: 'Report in English', downloadReport: 'Download report (Word)', downloadFailed: 'Could not download the file in this preview.',
+    incomplete: 'Incomplete checks: ', incompleteNote: 'A check that could not run does not mean the manuscript complies.', priorityChip: '{p} priority',
+    allPaths: 'All paths', allStatuses: 'All statuses', allPriorities: 'All priorities', allFollow: 'All follow-up states', clearFilters: 'Clear filters',
+    noMatch: 'No findings match the filters.', noFindings: 'No findings in the completed checks.',
+    statusReason: 'Status reason', requirement: 'Journal requirement', assessment: 'Editorial assessment', action: 'Suggested action', authorData: 'Data needed from author', scope: 'Search scope', method: 'Verification method',
+    followUp: 'Follow-up', notePh: 'Author note or decision (optional)', followSaved: 'Follow-up saved.', noteSaved: 'Note saved.',
+    evidence: 'Evidence', noEvidence: 'No manuscript location; see the search scope.',
+    reqsTitle: 'Extracted journal requirements ({n})', reqItem: 'Item', reqText: 'Original requirement text', reqLoc: 'Location', reqType: 'Type', reqLimit: 'Limit', reqApplies: 'Applicability', applies: 'Applies', notApplies: 'Does not apply', noReqs: 'No requirements extracted.',
+    checksTitle: 'Checks and scope', check: 'Check', status: 'Status', scopeReason: 'Scope / reason', files: 'Files',
+    coverageTitle: 'Coverage limits and unverifiable items ({n})', srcManuscript: 'Manuscript', srcGuidelines: 'Guidelines/template', withheld: 'Findings withheld because evidence verification failed: ',
+    cs: { done: 'Completed', partial: 'Partially completed', failed: 'Failed', skipped: 'Not run' },
+    obligation: { mandatory: 'Mandatory', recommended: 'Recommended', unspecified: 'Unspecified' },
+    uiError: 'An unexpected interface error occurred. Your data is safe in this browser.',
+    sampleLoadFailed: 'Could not load the synthetic file.',
+    guideTitle: 'How Nabil AI works', guideSub: 'Six steps from uploading a manuscript to a report you can act on',
+    steps: [
+      ['Create a project', 'Name it and choose the article type, target journal and report language.'],
+      ['Upload files', 'The manuscript as DOCX, the author guidelines as PDF or DOCX, and a template if you have one.'],
+      ['Choose a path', 'Manuscript review, journal compliance, or both together.'],
+      ['Run the checks', 'Files are read and checked on your device — never sent to a server.'],
+      ['Review findings', 'Each finding shows its location, a matching excerpt, its status and a suggested action.'],
+      ['Follow up & download', 'Update each finding’s status, then download a Word report in Arabic or English.'],
+    ],
+    guidePrivacy: 'Your files never leave your device. The app never invents references or numbers, and anything it cannot verify is shown clearly.',
+    guideStart: 'Start a project', guideDemo: 'Try synthetic files', guideClose: 'Close', guideDontShow: 'Don’t show these steps automatically',
+  },
+};
+
+let lang = 'ar';
+try { const v = localStorage.getItem(KEY); if (v === 'ar' || v === 'en') lang = v; } catch { /* تخزين غير متاح */ }
+
+export const getLang = () => lang;
+export function setLang(l) {
+  lang = l === 'en' ? 'en' : 'ar';
+  try { localStorage.setItem(KEY, lang); } catch { /* */ }
+  applyDir();
+}
+export function applyDir() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  document.title = lang === 'ar' ? 'Nabil AI — مراجعة المخطوطات وتجهيزها للنشر' : 'Nabil AI — Manuscript review and preparation';
+}
+/** نص من القاموس مع استبدال {متغيرات}. */
+export function t(key, vars) {
+  let s = T[lang][key] ?? T.ar[key] ?? key;
+  if (vars && typeof s === 'string') for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, v);
+  return s;
+}
+/** يختار نص اللغة الحالية من كائن {ar, en}. */
+export const tx = (o) => (o == null ? '' : typeof o === 'string' ? o : o[lang] ?? o.ar ?? '');
+
+export function fmtDate(iso) {
+  return new Date(iso).toLocaleString(lang === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+}

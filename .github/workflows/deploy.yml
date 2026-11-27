@@ -1,3 +1,4 @@
+# نشر تلقائي على GitHub Pages عند كل تحديث للفرع main
 name: Deploy to GitHub Pages
 on:
   push:

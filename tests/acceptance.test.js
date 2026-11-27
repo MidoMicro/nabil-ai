@@ -14,14 +14,17 @@ import { reportBuffer } from '../src/report/docx-report.js';
 
 const S = path.resolve('public/samples');
 const load = (f) => { const b = fs.readFileSync(path.join(S, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
-const run = (ms, g, opts = {}) => runAnalysis({
+const run = (ms, g, opts = {}, tpl = null) => runAnalysis({
   manuscript: { buf: load(ms), fileName: ms, version: 1, sha256: 'test' },
   guidelines: g ? { buf: load(g), fileName: g, version: 1, sha256: 'test' } : null,
+  template: tpl ? { buf: load(tpl), fileName: tpl, version: 1, sha256: 'test' } : null,
   options: { path: 'both', articleType: 'original', reportLang: 'ar', ...opts },
   pdfjs,
   pdfOptions: { standardFontDataUrl: path.resolve('node_modules/pdfjs-dist/standard_fonts') + '/' },
 });
-const actionable = (r) => r.findings.filter((f) => !['compliant', 'not_applicable'].includes(f.status));
+// فحوص المرحلة 1 فقط (المرحلة 2 أضافت فحوصًا أخرى لها اختباراتها الخاصة)
+const PHASE1 = /^(journal:keywords_count|review:(figure|table)_|review:ratio_mismatch)/;
+const actionable = (r) => r.findings.filter((f) => PHASE1.test(f.key) && !['compliant', 'not_applicable'].includes(f.status));
 const byKey = (r, prefix) => r.findings.find((f) => f.key.startsWith(prefix));
 
 describe('المرحلة 1 — المخطوطة الإنجليزية مع دليل 3–6', () => {
@@ -80,7 +83,7 @@ describe('تبديل الدليل بآخر يسمح بـ 8', () => {
     const b = await run('synthetic-manuscript-en.docx', 'synthetic-guidelines-max8.pdf');
     expect(byKey(a, 'journal:keywords_count').status).toBe('needs_edit');
     expect(byKey(b, 'journal:keywords_count').status).toBe('compliant');
-    const msKeys = (r) => r.findings.filter((f) => f.path === 'review').map((f) => `${f.key}|${f.status}|${f.fact.en}`).sort();
+    const msKeys = (r) => r.findings.filter((f) => f.path === 'review' && PHASE1.test(f.key)).map((f) => `${f.key}|${f.status}|${f.fact.en}`).sort();
     expect(msKeys(b)).toEqual(msKeys(a));
     expect(msKeys(b)).toHaveLength(2);
   });
@@ -95,7 +98,7 @@ describe('دليل لا يمكن استخراج نصه', () => {
     expect(f.statusReason.ar).toContain('تعذر قراءة');
     expect(r.checks.find((c) => c.id === 'extract_requirements').status).toBe('failed');
     // ملاحظتا المخطوطة باقيتان
-    expect(r.findings.filter((f) => f.path === 'review')).toHaveLength(2);
+    expect(r.findings.filter((f) => f.path === 'review' && PHASE1.test(f.key))).toHaveLength(2);
   });
 });
 
@@ -119,7 +122,7 @@ describe('المسارات', () => {
   it('مسار المطابقة بلا دليل: الفحص لم يُشغّل مع السبب', async () => {
     const r = await run('synthetic-manuscript-en.docx', null, { path: 'journal' });
     expect(r.checks.find((c) => c.id === 'read_guidelines').status).toBe('skipped');
-    expect(r.findings).toHaveLength(0);
+    expect(r.findings.filter((f) => f.path === 'journal')).toHaveLength(0);
   });
   it('نوع مقال غير مدعوم: ملاحظة صريحة وتشغيل الفحوص العامة', async () => {
     const r = await run('synthetic-manuscript-en.docx', 'synthetic-guidelines-3to6.pdf', { articleType: 'other' });
@@ -184,6 +187,112 @@ describe('تقرير Word', () => {
       expect(text).toContain('0.07%');
       if (lang === 'ar') { expect(text).toContain('حدود التغطية'); expect(text).toContain('ملفات اختبار اصطناعية'); expect(xml).toContain('w:bidi'); }
       else { expect(text).toContain('Coverage limits'); expect(text).toContain('OCR'); }
+    });
+  }
+});
+
+// ======================= المرحلة 2 =======================
+describe('المرحلة 2 — بحث أصلي مع دليل يحدد الطول حسب نوع المقال', () => {
+  let r;
+  beforeAll(async () => { r = await run('p2-manuscript-original.docx', 'p2-guidelines.pdf'); });
+  const k = (key) => r.findings.find((f) => f.key === key);
+
+  it('الاستشهادات: إحالة بلا مرجع، مرجع بلا إحالة، ترتيب الظهور، والرقم المرفوع يُحتسب', () => {
+    expect(k('review:citation_no_ref:8').status).toBe('needs_edit');
+    expect(k('review:citation_no_ref:8').evidence[0].excerpt).toContain('[8]');
+    expect(k('review:ref_not_cited:7').status).toBe('needs_edit');
+    expect(k('review:citation_order:6').status).toBe('recommendation');
+    expect(k('review:ref_not_cited:5')).toBeUndefined(); // 5 مستشهد به كرقم مرفوع
+    expect(r.info.citations.style).toBe('numeric');
+  });
+
+  it('جدول مضمّن كصورة يظهر كقيد تحقق', () => {
+    expect(k('review:table_as_image:2').status).toBe('needs_verification');
+    expect(k('review:table_as_image:1')).toBeUndefined();
+  });
+
+  it('شرط خاص بنوع المقال واستثناء من العدّ: 3000 كلمة باستثناء الملخص والمراجع والجداول والتسميات', () => {
+    const f = k('journal:main_words');
+    expect(f.status).toBe('compliant');
+    expect(f.requirement.limit.en).toContain('3000');
+    expect(f.fact.en).toMatch(/excluding abstract, references, tables, figure\/table legends/);
+    // بدون الاستثناءات كان سيتجاوز الحد
+    const m = r.info.words.main;
+    expect(m.body + m.abstract + m.references + m.tables + m.figure_legends + m.declarations).toBeGreaterThan(3000);
+  });
+
+  it('الملخص 270 كلمة مقابل حد 250 → يحتاج تعديلًا', () => {
+    const f = k('journal:abstract_words');
+    expect(f.status).toBe('needs_edit');
+    expect(f.fact.en).toContain('270');
+  });
+
+  it('الإقرارات: الناقص فقط، ومسار المجلة لما يذكره الدليل', () => {
+    expect(k('review:declaration_missing:funding').status).toBe('needs_author_data');
+    expect(k('review:declaration_missing:contributions')).toBeDefined();
+    expect(k('journal:declaration_missing:data').requirement.text).toMatch(/data availability/);
+    expect(k('journal:declaration_missing:ai')).toBeDefined();
+    for (const present of ['ethics', 'consent', 'coi']) {
+      expect(r.findings.some((f) => f.key.endsWith(`declaration_missing:${present}`))).toBe(false);
+    }
+  });
+
+  it('اللغة السببية في الاستنتاج توصية مسندة، والأقسام كلها موجودة', () => {
+    const f = r.findings.find((x) => x.key.startsWith('review:causal_language'));
+    expect(f.status).toBe('recommendation');
+    expect(f.evidence[0].excerpt).toContain('prevents');
+    expect(r.findings.some((x) => x.key.startsWith('review:section_missing'))).toBe(false);
+  });
+
+  it('كل الأدلة تحققت', () => { expect(r.unverified).toEqual([]); });
+});
+
+describe('المرحلة 2 — تعارض بين الدليل والقالب', () => {
+  it('حد الملخص 250 في الدليل و300 في القالب → يحتاج تحققًا مع النصين', async () => {
+    const r = await run('p2-manuscript-original.docx', 'p2-guidelines.pdf', {}, 'p2-template.docx');
+    const f = r.findings.find((x) => x.key === 'journal:abstract_words');
+    expect(f.status).toBe('needs_verification');
+    expect(f.requirement.texts.map((t) => t.limit.en).sort()).toEqual(['at most 250 words', 'at most 300 words']);
+    expect(f.evidence.map((e) => e.role)).toEqual(expect.arrayContaining(['guidelines', 'template']));
+    expect(r.unverified).toEqual([]);
+  });
+});
+
+describe('المرحلة 2 — مراجعة سردية', () => {
+  let r;
+  beforeAll(async () => { r = await run('p2-manuscript-review.docx', 'p2-guidelines.pdf', { articleType: 'narrative_review' }); });
+  it('لا تُطبق متطلبات البحث الأصلي: لا طرق ولا أخلاقيات', () => {
+    expect(r.findings.some((f) => /section_missing:(methods|results|discussion)/.test(f.key))).toBe(false);
+    expect(r.findings.some((f) => /declaration_missing:(ethics|consent)/.test(f.key))).toBe(false);
+  });
+  it('حد الطول المطبق هو بند المراجعات (5000)', () => {
+    const f = r.findings.find((x) => x.key === 'journal:main_words');
+    expect(f.requirement.limit.en).toContain('5000');
+    expect(f.status).toBe('compliant');
+  });
+  it('لا ملاحظات تحتاج إجراء في هذه المخطوطة النظيفة', () => {
+    expect(r.findings.filter((f) => !['compliant', 'not_applicable'].includes(f.status))).toEqual([]);
+  });
+});
+
+describe('المرحلة 2 — نفس البحث الأصلي لو اختير نوع «مراجعة سردية»', () => {
+  it('ينتقل حد الطول إلى 5000 ولا يُطلب إقرار الأخلاقيات', async () => {
+    const r = await run('p2-manuscript-original.docx', 'p2-guidelines.pdf', { articleType: 'narrative_review' });
+    expect(r.findings.find((x) => x.key === 'journal:main_words').requirement.limit.en).toContain('5000');
+    expect(r.requirements.find((q) => q.declaration === 'ethics').applicability.applies).toBe(false);
+  });
+});
+
+describe('تقرير Word للمرحلة 2 (مع قالب)', () => {
+  for (const lang of ['ar', 'en']) {
+    it(`يتضمن القالب والتعارض والاستثناءات (${lang})`, async () => {
+      const r = await run('p2-manuscript-original.docx', 'p2-guidelines.pdf', {}, 'p2-template.docx');
+      const buf = await reportBuffer({ project: { name: 'P2', journal: 'Synthetic', synthetic: true }, run: r, lang });
+      const xml = await (await JSZip.loadAsync(buf)).file('word/document.xml').async('string');
+      const text = xml.replace(/<[^>]+>/g, '');
+      expect(text).toContain('p2-template.docx');
+      expect(text).toContain('maximum 300 words');
+      expect(text).toContain(lang === 'ar' ? 'قالب المجلة' : 'Journal template');
     });
   }
 });
