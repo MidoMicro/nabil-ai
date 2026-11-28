@@ -354,3 +354,55 @@ console.log('ctx fixture written');
   ]);
   console.log('phase 4 fixtures written');
 }
+
+// ===================== المرحلة 5: حزمة التقديم =====================
+// الاختلافات مقصودة: اسم مؤلف زائد في صفحة العنوان، وعنوان مختلف قليلًا،
+// ونسخة تحكيم ما زالت تحمل الأسماء والبريد والانتماء.
+{
+  const TITLE_MS = 'SYNTHETIC TEST MANUSCRIPT (PHASE 5) — Rodent Reservoirs and Human Exposure';
+  const TITLE_TP = 'SYNTHETIC TEST MANUSCRIPT (PHASE 5) — Rodent Reservoirs and Human Exposures';
+  const AUTHORS_MS = 'Sara N. Halabi, Omar F. Darwish, Lina K. Mansour';
+  const AUTHORS_TP = 'Sara N. Halabi, Lina K. Mansour, Omar F. Darwish';
+  const AFFIL = 'Department of Microbiology, Faculty of Medicine, Al-Noor University, Amman, Jordan';
+  const body = [
+    P('Abstract', { bold: true }),
+    P('This synthetic review summarises rodent reservoirs and the routes by which humans are exposed.'),
+    P('1. Introduction', { bold: true }),
+    P('Rodent-borne viruses remain a public health concern in several regions.'),
+    P('2. Reservoir Ecology', { bold: true }),
+    P('Habitat change alters the abundance of the reservoir species near dwellings.'),
+    P('8. Conclusion', { bold: true }),
+    P('Exposure risk follows reservoir abundance and habitat change.'),
+  ];
+
+  await writeDocx('p5-manuscript.docx', [P(TITLE_MS, { bold: true }), P(AUTHORS_MS), P(AFFIL), ...body]);
+
+  await writeDocx('p5-title-page.docx', [
+    P(TITLE_TP, { bold: true }),
+    P(AUTHORS_TP),
+    P(AFFIL),
+    P('Corresponding author: Sara N. Halabi, s.halabi@alnoor-university.example'),
+    P('ORCID: 0000-0002-1825-0097'),
+  ]);
+
+  await writeDocx('p5-blinded.docx', [
+    P(TITLE_MS, { bold: true }),
+    P(AUTHORS_MS),
+    P(AFFIL),
+    P('Contact: s.halabi@alnoor-university.example'),
+    ...body,
+    P('Acknowledgements', { bold: true }),
+    P('We thank the field team at Al-Noor University for assistance with trapping.'),
+  ]);
+
+  await writeDocx('p5-blinded-clean.docx', [
+    P(TITLE_MS, { bold: true }),
+    ...body,
+  ]);
+
+  await writeDocx('p5-cover-letter.docx', [
+    P('Cover letter (synthetic)', { bold: true }),
+    P('Dear Editor, we submit our manuscript for consideration as a narrative review.'),
+  ]);
+  console.log('phase 5 fixtures written');
+}

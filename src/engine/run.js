@@ -11,6 +11,7 @@ import { checkWordLimits } from './checks/wordcount.js';
 import { checkSections, checkDeclarations, checkCausalLanguage, checkSearchStrategy } from './checks/structure.js';
 import { checkAiDirectedText } from './checks/ai-directed.js';
 import { checkHyphens } from './checks/hyphens.js';
+import { checkRequiredFiles, checkTitle, checkAuthors, checkBlinding, identityFrom } from './checks/package.js';
 import { verifyAll } from './verify.js';
 import { ENGINE_VERSION, RULES_VERSION, ARTICLE_TYPES, resetIds } from './model.js';
 
@@ -52,6 +53,10 @@ const CHECK_NAMES = {
   keywords: { ar: 'حد الكلمات المفتاحية', en: 'Keyword limit' },
   keywords_count: { ar: 'عدّ الكلمات المفتاحية', en: 'Keyword count' },
   word_limits: { ar: 'حدود عدد الكلمات (الملخص والنص)', en: 'Word limits (abstract and main text)' },
+  read_package: { ar: 'قراءة ملفات حزمة التقديم', en: 'Read submission package files' },
+  package_files: { ar: 'قائمة الملفات المطلوبة', en: 'Required files list' },
+  package_identity: { ar: 'اتساق العنوان والمؤلفين بين الملفات', en: 'Title and author consistency across files' },
+  package_blinding: { ar: 'بيانات التعريف في نسخة التحكيم', en: 'Identifying data in the review copy' },
 };
 
 /**
@@ -60,10 +65,11 @@ const CHECK_NAMES = {
  * @param input.template {buf, fileName, version, sha256} | null   قالب المجلة أو قائمة التحقق (اختياري)
  * @param input.options {path:'review'|'journal'|'both', articleType, reportLang, journalName}
  */
-export async function runAnalysis({ manuscript, guidelines, template = null, options, pdfjs, pdfOptions = {} }) {
+export async function runAnalysis({ manuscript, guidelines, template = null, packageFiles = {}, options, pdfjs, pdfOptions = {} }) {
   resetIds();
   const doReview = options.path === 'review' || options.path === 'both';
   const doJournal = options.path === 'journal' || options.path === 'both';
+  const doPackage = options.path === 'package';
   const checks = [];
   const findings = [];
   const maps = {};
@@ -210,6 +216,54 @@ export async function runAnalysis({ manuscript, guidelines, template = null, opt
   if (doJournal && guides.length) {
     const wl = run('word_limits', () => checkWordLimits(ms, guides, result.requirements));
     if (wl) { findings.push(...wl.findings); result.info.words = wl.info; check('word_limits', 'done', { scope: { ar: `الملخص ${wl.info.abstract.withLabels} كلمة، أقسام النص ${wl.info.main.body} كلمة`, en: `Abstract ${wl.info.abstract.withLabels} words, body ${wl.info.main.body} words` } }); }
+  }
+
+  // 4ب) فحص حزمة التقديم
+  if (doPackage) {
+    const roles = ['titlePage', 'coverLetter', 'blinded', 'supplementary'];
+    const read = {};
+    for (const role of roles) {
+      const f = packageFiles[role];
+      if (!f) continue;
+      try {
+        read[role] = await readDocx(f.buf, { fileName: f.fileName, version: f.version });
+        maps[role] = read[role];
+        result.files.push({ role, fileName: f.fileName, version: f.version, sha256: f.sha256, bytes: f.buf.byteLength });
+        result.coverage.manuscript.push(...read[role].limitations
+          .filter((l) => l.code !== 'pages')
+          .map((l) => ({ ...l, ar: `${f.fileName}: ${l.ar}`, en: `${f.fileName}: ${l.en}` })));
+      } catch (e) {
+        check('read_package', 'failed', { reason: { ar: `تعذرت قراءة ${f.fileName}: ${e.messageAr || e.message}`, en: `Could not read ${f.fileName}: ${e.message}` } });
+      }
+    }
+    const present = ['manuscript', ...roles.filter((r) => read[r])];
+    check('read_package', 'done', {
+      scope: { ar: `الملفات المقروءة: ${present.length} (${present.join('، ')}).`, en: `Files read: ${present.length} (${present.join(', ')}).` },
+    });
+
+    const files = run('package_files', () => checkRequiredFiles(present, { doubleBlind: !!options.doubleBlind }));
+    if (files) {
+      findings.push(...files.findings); result.info.packageFiles = files.info;
+      check('package_files', 'done', { scope: files.findings[0]?.scope || null });
+    }
+
+    const tp = read.titlePage || null;
+    if (tp) {
+      const idf = run('package_identity', () => [...checkTitle(ms, tp), ...checkAuthors(ms, tp)]);
+      if (idf) {
+        findings.push(...idf);
+        check('package_identity', 'done', { scope: idf[0]?.scope || { ar: 'قُورن العنوان وقائمة المؤلفين بين المخطوطة وصفحة العنوان.', en: 'Title and author list compared between the manuscript and the title page.' } });
+      }
+    } else {
+      check('package_identity', 'skipped', { reason: { ar: 'لم تُرفع صفحة العنوان، فلا مرجع لمقارنة العنوان وأسماء المؤلفين.', en: 'No title page uploaded, so there is nothing to compare the title and author names against.' } });
+    }
+
+    if (read.blinded) {
+      const bl = run('package_blinding', () => checkBlinding(read.blinded, identityFrom(tp, ms)));
+      if (bl) { findings.push(...bl); check('package_blinding', 'done', { scope: bl[0]?.scope || null }); }
+    } else {
+      check('package_blinding', 'skipped', { reason: { ar: 'لم تُرفع نسخة التحكيم المعمّاة.', en: 'No blinded review copy uploaded.' } });
+    }
   }
 
   // 5) التحقق من الأدلة

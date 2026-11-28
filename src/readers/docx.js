@@ -2,6 +2,7 @@
 import { DOMParser } from '@xmldom/xmldom';
 import { openDocxSafely } from './guard.js';
 import { classifyHeading, isAbstractSub, inlineLead, headingNumber, looksLikeNumberedHeading, SECTION_TITLES } from './sections.js';
+import { readFront } from './front.js';
 import { normalizeSpace } from '../core/text.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -19,6 +20,33 @@ function parseXml(xml) {
   const errors = [];
   const doc = new DOMParser({ onError: (lvl, msg) => { if (lvl !== 'warning') errors.push(msg); } }).parseFromString(xml, 'text/xml');
   return { doc, errors };
+}
+
+
+/**
+ * خصائص المستند من docProps. تلزم فحص التعمية: اسم المنشئ وآخر معدّل يبقيان في الملف
+ * حتى بعد حذف أسماء المؤلفين من النص.
+ */
+async function readDocProps(zip) {
+  const out = { creator: '', lastModifiedBy: '', title: '', company: '', manager: '' };
+  const pick = (doc, tag) => {
+    const els = doc.getElementsByTagName(tag);
+    return els.length ? String(els[0].textContent || '').trim() : '';
+  };
+  const core = zip.file('docProps/core.xml');
+  if (core) {
+    const { doc } = parseXml(await core.async('string'));
+    out.creator = pick(doc, 'dc:creator');
+    out.lastModifiedBy = pick(doc, 'cp:lastModifiedBy');
+    out.title = pick(doc, 'dc:title');
+  }
+  const app = zip.file('docProps/app.xml');
+  if (app) {
+    const { doc } = parseXml(await app.async('string'));
+    out.company = pick(doc, 'Company');
+    out.manager = pick(doc, 'Manager');
+  }
+  return out;
 }
 
 async function readStyles(zip) {
@@ -142,6 +170,7 @@ function isHeadingStyle(name) {
 export async function readDocx(buf, { fileName = 'manuscript.docx', version = 1 } = {}) {
   const zip = await openDocxSafely(buf);
   const styles = await readStyles(zip);
+  const docProps = await readDocProps(zip);
   const { doc, errors } = parseXml(await zip.file('word/document.xml').async('string'));
   const body = doc.getElementsByTagNameNS(W, 'body')[0];
   const stats = { paragraphs: 0, tables: 0, drawings: 0, embeddedObjects: 0, fields: 0, refManagerFields: 0, deletedRuns: 0, insertedRuns: 0, noteRefs: 0, comments: 0, textBoxParas: 0, altChunks: 0 };
@@ -311,5 +340,5 @@ export async function readDocx(buf, { fileName = 'manuscript.docx', version = 1 
   L('headers', 'الترويسة والتذييل خارج نطاق الفحص.', 'Headers and footers are not scanned.', 'none');
   L('pages', 'ملفات Word لا تحمل أرقام صفحات ثابتة؛ المواضع محددة بالقسم ورقم الفقرة أو الجدول والصف.', 'DOCX has no fixed pagination; locations use section and paragraph/table numbers.', 'none');
 
-  return { kind: 'docx', fileName, version, blocks, units, limitations, stats };
+  return { kind: 'docx', fileName, version, blocks, units, limitations, stats, docProps, front: readFront(blocks) };
 }

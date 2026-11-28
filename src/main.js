@@ -12,7 +12,7 @@ import { citationMatchCard } from './ui/citation-match-view.js';
 import { referenceCheckCard } from './ui/reference-check-view.js';
 import { compareView } from './ui/compare-view.js';
 
-const APP_VERSION = '0.11.2';
+const APP_VERSION = '0.12.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -23,9 +23,9 @@ const PATH_OPTIONS = [
   { id: 'both', key: 'pathBoth', enabled: true },
   { id: 'prepare', key: 'pathPrepare', enabled: true },
   { id: 'compare', key: 'pathCompare', enabled: true },
-  { id: 'package', key: 'pathPackage', enabled: false, phase: 5 },
+  { id: 'package', key: 'pathPackage', enabled: true },
 ];
-const ROLE_KEY = { manuscript: 'manuscript', guidelines: 'guidelines', template: 'templateV', comments: 'commentsFile', response: 'responseFile' };
+const ROLE_KEY = { manuscript: 'manuscript', guidelines: 'guidelines', template: 'templateV', comments: 'commentsFile', response: 'responseFile', titlePage: 'titlePageFile', coverLetter: 'coverLetterFile', blinded: 'blindedFile', supplementary: 'supplementaryFile' };
 const ui = { filters: { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }, open: null, runId: null, busy: false, view: 'home' };
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* */ } };
@@ -350,6 +350,11 @@ function projectPanel(p, runs, run) {
       ['p4-revised.docx', 'manuscript', ar ? 'المرحلة 4: النسخة المعدلة' : 'Phase 4: revised version'],
       ['p4-comments.docx', 'comments', ar ? 'المرحلة 4: تعليقات المحكّمين' : 'Phase 4: reviewer comments'],
       ['p4-response.docx', 'response', ar ? 'المرحلة 4: مسودة خطاب الرد' : 'Phase 4: draft response letter'],
+      ['p5-manuscript.docx', 'manuscript', ar ? 'المرحلة 5: مخطوطة الحزمة' : 'Phase 5: package manuscript'],
+      ['p5-title-page.docx', 'titlePage', ar ? 'المرحلة 5: صفحة عنوان مختلفة' : 'Phase 5: diverging title page'],
+      ['p5-cover-letter.docx', 'coverLetter', ar ? 'المرحلة 5: خطاب تغطية' : 'Phase 5: cover letter'],
+      ['p5-blinded.docx', 'blinded', ar ? 'المرحلة 5: نسخة تحكيم غير معمّاة' : 'Phase 5: review copy still identifying'],
+      ['p5-blinded-clean.docx', 'blinded', ar ? 'المرحلة 5: نسخة تحكيم نظيفة' : 'Phase 5: clean review copy'],
     ].map(([file, role, label]) => h('button', { class: 'btn btn-sm btn-ghost block', onclick: async () => { await svc.addFile(p.id, role, await svc.fetchSample(file)); toast(label, 'ok'); route(); } }, label)),
   );
 
@@ -366,6 +371,10 @@ function projectPanel(p, runs, run) {
       fileList('template', t('template'), '.pdf,.docx'),
       fileList('comments', t('commentsFile'), '.pdf,.docx'),
       fileList('response', t('responseFile'), '.pdf,.docx'),
+      fileList('titlePage', t('titlePageFile'), '.docx'),
+      fileList('coverLetter', t('coverLetterFile'), '.docx'),
+      fileList('blinded', t('blindedFile'), '.docx'),
+      fileList('supplementary', t('supplementaryFile'), '.docx'),
       demo,
     ),
     h('div', { class: 'card' },

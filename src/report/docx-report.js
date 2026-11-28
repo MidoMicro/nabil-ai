@@ -110,7 +110,7 @@ export async function buildReport({ project, run, followUps = {}, lang = 'ar' })
   children.push(para(L.files, { bold: true }));
   children.push(table([
     [L.role, L.file, L.version, L.hash],
-    ...run.files.map((f) => [({ manuscript: L.manuscript, template: L.template, guidelines: L.guidelines, original: lang === 'ar' ? 'النسخة الأصلية' : 'Original version', revised: lang === 'ar' ? 'النسخة المعدلة' : 'Revised version', comments: lang === 'ar' ? 'تعليقات المحكّمين' : 'Reviewer comments', response: lang === 'ar' ? 'مسودة خطاب الرد' : 'Draft response letter' })[f.role] || f.role, f.fileName, String(f.version), (f.sha256 || '').slice(0, 16) + '…']),
+    ...run.files.map((f) => [({ manuscript: L.manuscript, template: L.template, guidelines: L.guidelines, original: lang === 'ar' ? 'النسخة الأصلية' : 'Original version', revised: lang === 'ar' ? 'النسخة المعدلة' : 'Revised version', comments: lang === 'ar' ? 'تعليقات المحكّمين' : 'Reviewer comments', response: lang === 'ar' ? 'مسودة خطاب الرد' : 'Draft response letter', titlePage: lang === 'ar' ? 'صفحة العنوان' : 'Title page', coverLetter: lang === 'ar' ? 'خطاب التغطية' : 'Cover letter', blinded: lang === 'ar' ? 'نسخة التحكيم المعمّاة' : 'Blinded review copy', supplementary: lang === 'ar' ? 'ملف تكميلي' : 'Supplementary file' })[f.role] || f.role, f.fileName, String(f.version), (f.sha256 || '').slice(0, 16) + '…']),
   ], [18, 44, 10, 28]));
   children.push(para(L.checks, { bold: true }));
   children.push(table([

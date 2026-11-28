@@ -86,15 +86,26 @@ export async function runProject(projectId, path) {
   const tpl = activeFile(p, 'template');
   const tData = tpl && journal ? await db.get('files', tpl.fileId) : null;
   const needsPdf = (gData && g.kind === 'pdf') || (tData && tpl.kind === 'pdf');
+  // ملفات حزمة التقديم تُقرأ في مسار «package» وحده
+  const packageFiles = {};
+  if (path === 'package') {
+    for (const role of ['titlePage', 'coverLetter', 'blinded', 'supplementary']) {
+      const f = activeFile(p, role);
+      if (!f) continue;
+      const d = await db.get('files', f.fileId);
+      packageFiles[role] = { buf: d.data, fileName: f.name, version: f.version, sha256: f.sha256 };
+    }
+  }
   const result = await runAnalysis({
+    packageFiles,
     manuscript: { buf: mData.data, fileName: m.name, version: m.version, sha256: m.sha256 },
     guidelines: gData ? { buf: gData.data, fileName: g.name, version: g.version, sha256: g.sha256 } : null,
     template: tData ? { buf: tData.data, fileName: tpl.name, version: tpl.version, sha256: tpl.sha256 } : null,
-    options: { path, articleType: p.articleType, reportLang: p.reportLang, journalName: p.journal },
+    options: { path, articleType: p.articleType, reportLang: p.reportLang, journalName: p.journal, doubleBlind: !!p.doubleBlind },
     pdfjs: needsPdf ? await getPdfjs() : null,
     pdfOptions: { standardFontDataUrl: new URL('pdfjs/standard_fonts/', location.href).href },
   });
-  const run = { id: uid('run'), projectId, ...result, fileVersions: { manuscript: m.version, guidelines: gData ? g.version : null, template: tData ? tpl.version : null } };
+  const run = { id: uid('run'), projectId, ...result, fileVersions: { manuscript: m.version, guidelines: gData ? g.version : null, template: tData ? tpl.version : null, ...Object.fromEntries(Object.entries(packageFiles).map(([k, v]) => [k, v.version])) } };
   await db.put('runs', run);
   const fresh = await getProject(projectId);
   fresh.runIds.push(run.id);
@@ -132,6 +143,12 @@ export function staleness(p, run) {
   if (g && run.fileVersions.guidelines == null && (run.options.path !== 'review')) out.push({ role: 'guidelines', version: g.version });
   const tp = activeFile(p, 'template');
   if (tp && run.options.path !== 'review' && run.fileVersions.template !== tp.version) out.push({ role: 'template', version: tp.version });
+  if (run.options.path === 'package') {
+    for (const role of ['titlePage', 'coverLetter', 'blinded', 'supplementary']) {
+      const f = activeFile(p, role);
+      if (f && run.fileVersions[role] !== f.version) out.push({ role, version: f.version });
+    }
+  }
   return out.length ? out : null;
 }
 
