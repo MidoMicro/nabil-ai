@@ -12,7 +12,7 @@ import { citationMatchCard } from './ui/citation-match-view.js';
 import { referenceCheckCard } from './ui/reference-check-view.js';
 import { compareView } from './ui/compare-view.js';
 
-const APP_VERSION = '0.11.1';
+const APP_VERSION = '0.11.2';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();

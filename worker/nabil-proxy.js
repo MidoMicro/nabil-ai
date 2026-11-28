@@ -13,7 +13,7 @@
 const MAX_SENTENCES = 60;
 const MAX_CHARS = 8000;
 const PROMPT_VERSION = 'academic-style-1.1';
-const CTX_PROMPT_VERSION = 'contextual-review-1.2';
+const CTX_PROMPT_VERSION = 'contextual-review-1.3';
 const CTX_MAX_UNITS = 600;
 const CTX_MAX_CHARS = 32000;
 const TR_PROMPT_VERSION = 'translate-findings-1.0';
@@ -87,13 +87,18 @@ Return every input id. Keep a field empty if it was empty.`;
 const CTX_SYSTEM = `You are a scientific editor reviewing a manuscript (medicine and health sciences) BEFORE submission.
 You receive numbered locations from ONE manuscript: paragraphs (ids like P12) and table cells (ids like T1.R2.C3, table/row/column).
 
+PART OF A MANUSCRIPT: the header states "Part i of n". When n is greater than 1 you are seeing ONE SLICE of the manuscript, not all of it. Ids are not consecutive, a heading may appear without the text that follows it, and a statement you expect may sit in another part. Therefore, when n is greater than 1:
+- NEVER report that text, a section, a heading's body, a paragraph, a table, a figure, a reference, a statement or any element is missing, absent, empty, not mentioned or not provided. Absence from your slice is not evidence of absence from the manuscript. This includes the methods_gap category: skip it entirely when n is greater than 1.
+- Report only problems you can see in the text in front of you. The app checks completeness separately over the whole manuscript.
+The abstract, conclusion and front matter are repeated in every part so you can compare them with the body.
+
 Look only for these categories:
 - consistency: sample size, percentages, units or results that differ between abstract, methods, results and tables. First decide whether the two values describe the same sample, subgroup, outcome and time point; if not clearly the same, do not report.
 - alignment: the stated aim/question, the design, the reported results and the conclusion do not match (e.g. a conclusion about an outcome that was never measured).
 - causal: explicit causal wording (causes, reduces, prevents, leads to, improves, effect of) stated as fact and not supported by the design (e.g. observational data). Hedged wording is NOT causal: do not report "may/might/could reduce", "suggest", "associated with", "linked to", "correlated with". Do not report a sentence when the text itself already states the causal limitation.
 - generalization: conclusions extended beyond the studied population or setting.
 - citation_needed: a factual claim about prior evidence or epidemiology with no citation marker, where a reader would expect one.
-- methods_gap: a clearly missing methods element needed to interpret the results (e.g. no outcome definition, no statistical test named, no ethics approval statement in a human study). Ask the author; never invent it.
+- methods_gap: a clearly missing methods element needed to interpret the results (e.g. no outcome definition, no statistical test named, no ethics approval statement in a human study). Ask the author; never invent it. ONLY when the header says "Part 1 of 1".
 - clarity: a sentence whose ambiguity could change the scientific meaning.
 
 Integrity rules — never break them:
@@ -275,7 +280,9 @@ async function contextual(body, env, h) {
   const known = (Array.isArray(body.known) ? body.known : []).slice(0, 40)
     .filter((k) => typeof k?.title === 'string')
     .map((k) => `<item units="${(Array.isArray(k.units) ? k.units : []).slice(0, 6).map(cleanId).join(',')}">${cleanText(k.title.slice(0, 200)).replace(/<(\/?(?:item|already_reported)\b)/gi, '‹$1')}</item>`).join('\n');
-  const content = `Article type: ${type}.\nReport language: ${LANG_NAME[lang]}.\n\n<already_reported>\n${known || '(none)'}\n</already_reported>\n\n<manuscript>\n${doc}\n</manuscript>`;
+  const part = Number.isInteger(body.part) && body.part > 0 ? body.part : 1;
+  const parts = Number.isInteger(body.parts) && body.parts >= part ? body.parts : 1;
+  const content = `Article type: ${type}.\nReport language: ${LANG_NAME[lang]}.\nPart ${part} of ${parts}.${parts > 1 ? ' You are seeing one slice of the manuscript: never report anything as missing or absent.' : ''}\n\n<already_reported>\n${known || '(none)'}\n</already_reported>\n\n<manuscript>\n${doc}\n</manuscript>`;
   const r = await callClaude(env, { system: CTX_SYSTEM, content, effort: 'medium', maxTokens: 12000 });
   if (r.error) return json(r.error, 502, h);
   let parsed;

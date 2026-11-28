@@ -152,6 +152,19 @@ export function locateNumber(num, packetUnits, map) {
   return null;
 }
 
+/**
+ * ادعاء غياب: «النص بعد العنوان غير موجود»، «لا يذكر المخطوط...»، «القسم فارغ».
+ * عند التقسيم إلى دفعات لا يرى النموذج إلا جزءًا من المخطوطة، فغياب شيء عن دفعته
+ * لا يعني غيابه عن المخطوطة. حدث هذا فعلًا على ANDV: أبلغ النموذج أن نص القسم 3.1
+ * غير موجود، والنص موجود في المخطوطة لكنه كان في دفعة أخرى.
+ * القاعدة: تُحجب ادعاءات الغياب عند تعدد الدفعات، ويُعلن ذلك في نطاق الفحص.
+ */
+const ABSENCE_RE = /\b(is|are|was|were)\s+(missing|absent|empty)\b|\bno\s+(\w+[\s-]+){0,3}(text|content|section|paragraph|statement|description|mention|citation|data|information|details?)\b|\bdoes not (mention|contain|include|report|state|describe|provide|give)\b|\bnot (present|provided|reported|stated|given|found|described|included)\b|\bcannot be (checked|verified|assessed)\b|\b(lacks|omits)\b|غير موجود|لا يوجد|لا توجد|لا يذكر|لا تذكر|لم يُذكر|لم يذكر|لم تُذكر|غائب|غائبة|فارغ|ناقص|ناقصة|لا يتضمن|لا يحتوي|تعذر فحص/i;
+
+export function claimsAbsence(text) {
+  return ABSENCE_RE.test(String(text || ''));
+}
+
 // صياغة سببية صريحة غير مسبوقة بأداة تحفّظ. «may reduce» و«associated with» ليست سببية.
 const CAUSAL_TERM = /\b(caus(?:e|es|ed|ing)|reduc(?:e|es|ed|ing)|prevent(?:s|ed|ing)?|lead(?:s)? to|led to|result(?:s|ed)? in|improv(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|decreas(?:e|es|ed|ing)|protect(?:s|ed|ing)?|lower(?:s|ed)?|effect of|due to|because of)\b|يسبب|يسبّب|تسبب|أدى إلى|يؤدي إلى|تؤدي إلى|يقلل|تقلل|يمنع|تمنع|يحسن|يحسّن|تحسن|بسبب/gi;
 const HEDGE_BEFORE = /\b(may|might|could|can|possibly|potentially|likely to|appear(?:s)? to|seem(?:s)? to)\s+(?:\w+\s+)?$|(?:قد|ربما|يُحتمل أن|يحتمل أن)\s+(?:\S+\s+)?$/i;
@@ -219,7 +232,7 @@ const str = (x, max = 1200) => (typeof x === 'string' ? x.trim().slice(0, max) :
  * @param packet الحزمة المرسلة فعلًا
  * @returns {{ findings, rejected: {title, reasons}[] }}
  */
-export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [] } = {}) {
+export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [], parts = 1 } = {}) {
   const sent = new Set(packet.units.map((u) => u.id));
   const items = Array.isArray(raw?.findings) ? raw.findings.slice(0, 40) : [];
   const findings = [];
@@ -234,6 +247,8 @@ export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [] 
     if (!title) reasons.push('no_title');
     const fact = str(it?.fact); const assessment = str(it?.assessment); const action = str(it?.action); const authorData = str(it?.authorData, 600);
     if (!fact) reasons.push('no_fact');
+    // ادعاء غياب لا يصح إلا إذا رأى النموذج المخطوطة كلها في طلب واحد
+    if (parts > 1 && (claimsAbsence(fact) || claimsAbsence(title))) reasons.push('absence_claim_in_part');
     const status = ALLOWED_STATUS.has(it?.status) ? it.status : null;
     if (!status) reasons.push('bad_status');
     const priority = ALLOWED_PRIORITY.has(it?.priority) ? it.priority : 'medium';
@@ -344,13 +359,13 @@ export function knownFindings(existing) {
 }
 
 export function proxyContextProvider({ url, accessCode }) {
-  return async ({ units, articleType, lang, known = [] }) => {
+  return async ({ units, articleType, lang, part = 1, parts = 1, known = [] }) => {
     let res;
     try {
       res = await fetch(`${url.replace(/\/+$/, '')}/v1/contextual-review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode },
-        body: JSON.stringify({ units: units.map((u) => ({ id: u.id, section: u.section, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) })), articleType, lang, known }),
+        body: JSON.stringify({ units: units.map((u) => ({ id: u.id, section: u.section, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) })), articleType, lang, part, parts, known }),
       });
     } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
     const data = await res.json().catch(() => ({}));
@@ -378,13 +393,13 @@ export async function runContextual({ map, provider, articleType, lang = 'ar', e
     while (n < maxAttempts) {
       n++; attempts++;
       // الملاحظات المقبولة حتى الآن تُرسل ضمن «المعروف» حتى لا تتكرر بين الدفعات.
-      try { out = await provider({ units: pk.units, articleType, lang, known: knownFindings([...existing, ...findings]) }); break; } catch (e) {
+      try { out = await provider({ units: pk.units, articleType, lang, part: i + 1, parts: plan.packets.length, known: knownFindings([...existing, ...findings]) }); break; } catch (e) {
         lastErr = e;
         if (e.code !== 'model_output_invalid') throw e;
       }
     }
     if (!out) throw lastErr;
-    const r = verifyContextual(out, map, pk, { lang, existing: [...existing, ...findings] });
+    const r = verifyContextual(out, map, pk, { lang, existing: [...existing, ...findings], parts: plan.packets.length });
     for (const f of r.findings) { if (seenKeys.has(f.key)) continue; seenKeys.add(f.key); findings.push(f); }
     rejected.push(...r.rejected);
     model = out.model || model; promptVersion = out.promptVersion || promptVersion;

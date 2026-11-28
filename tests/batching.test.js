@@ -112,3 +112,50 @@ describe('سطر مصدر التقرير', () => {
     expect(t).toContain('68 of 102');
   });
 });
+
+describe('ادعاءات الغياب عند تعدد الدفعات', () => {
+  it('claimsAbsence يميّز صياغات الغياب بالعربية والإنجليزية ولا يصطاد الصياغات العادية', async () => {
+    const { claimsAbsence } = await import('../src/ai/contextual.js');
+    for (const t of [
+      "The text after the heading '3.1. Reservoir Spillover' is missing, so sections 3 to 7 cannot be checked.",
+      'The manuscript does not mention the databases used.',
+      'No ethics approval statement is provided for the human study.',
+      'النص بعد العنوان غير موجود.',
+      'لا يذكر المخطوط طريقة جمع الأدبيات.',
+    ]) expect(claimsAbsence(t)).toBe(true);
+    for (const t of [
+      'One paragraph reports 23 countries while another reports 32 countries.',
+      'The conclusion states a causal link that the design does not support.',
+      'الخاتمة تذكر علاقة سببية لا يدعمها التصميم.',
+    ]) expect(claimsAbsence(t)).toBe(false);
+  });
+
+  it('تُحجب ملاحظة الغياب عند تعدد الدفعات وتُقبل في الطلب الواحد', async () => {
+    const { verifyContextual, buildPacket } = await import('../src/ai/contextual.js');
+    const map = { fileName: 'm.docx', version: 1, units: {
+      P1: { id: 'P1', kind: 'para', section: 'abstract', text: 'This review summarises transmission of the virus in the southern cone.', label: { ar: 'أ', en: 'A' } },
+      P2: { id: 'P2', kind: 'para', section: 'body', text: '3.1. Reservoir Spillover', label: { ar: 'ب', en: 'B' } },
+    } };
+    const pk = buildPacket(map);
+    const raw = { findings: [{ category: 'methods_gap', status: 'needs_author_data', priority: 'medium',
+      title: 'Section body missing', fact: "The text after the heading '3.1. Reservoir Spillover' is missing.",
+      assessment: 'Sections cannot be checked.', action: 'Check the file.',
+      evidence: [{ id: 'P2', quote: '3.1. Reservoir Spillover' }] }] };
+    expect(verifyContextual(raw, map, pk, { lang: 'en', parts: 3 }).findings).toHaveLength(0);
+    expect(verifyContextual(raw, map, pk, { lang: 'en', parts: 3 }).rejected[0].reasons).toContain('absence_claim_in_part');
+    expect(verifyContextual(raw, map, pk, { lang: 'en', parts: 1 }).findings).toHaveLength(1);
+  });
+
+  it('runContextual يبلّغ المزود برقم الدفعة وعددها', async () => {
+    const fs = await import('node:fs'); const path = await import('node:path');
+    const { readDocx } = await import('../src/readers/docx.js');
+    const { runContextual } = await import('../src/ai/contextual.js');
+    const b = fs.readFileSync(path.resolve('public/samples/ctx-manuscript-en.docx'));
+    const m = await readDocx(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), { fileName: 'c.docx', version: 1 });
+    const seen = [];
+    await runContextual({ map: m, maxChars: 2000, lang: 'en', provider: async ({ part, parts }) => { seen.push([part, parts]); return { model: 'm', findings: [] }; } });
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen.map((x) => x[0])).toEqual(seen.map((_, i) => i + 1));
+    expect(new Set(seen.map((x) => x[1]))).toEqual(new Set([seen.length]));
+  });
+});
