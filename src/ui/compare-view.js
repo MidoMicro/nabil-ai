@@ -21,7 +21,8 @@ const S = {
     applyBtn: 'طبّق على المخطوطة', applyBusy: 'جارٍ التطبيق وإعادة القراءة…',
     applyNone: 'اقبل مسودة واحدة على الأقل قبل التطبيق.',
     applyDone: 'أُنشئ الإصدار {v}: {e} تعديلًا مطبّقًا، {m} موضعًا معلَّمًا لقرارك.',
-    applyLast: 'آخر تطبيق: {d} — من الإصدار {a} إلى {b}: {e} تعديلًا، {m} موضعًا معلَّمًا. الملفات في قائمة ملفات المشروع.',
+    applyLast: 'آخر تطبيق: {d} — من الإصدار {a} إلى {b}: {e} تعديلًا، {m} موضعًا معلَّمًا.',
+    dlClean: 'النسخة النظيفة (Word)', dlReview: 'نسخة المراجعة الملوّنة (Word)', dlLog: 'سجل التغييرات (Word)', dlMissing: 'الملف غير موجود في هذا المتصفح.',
     applyVerify: 'التحقق بعد التطبيق: {s}', applyPass: 'اجتاز كل الفحوص', applyFail: 'لم يجتز: {x}',
     dTitle: 'مسودات الردود المقترحة', dSub: 'لكل تعليق: رد مهني مقترح، واقتراح تعديل في المخطوطة إن أمكن، وسؤال لك عند نقص البيانات. لا يُستخدم أي اقتراح إلا بعد قبولك. البرنامج يحجب أي مسودة تدّعي تنفيذ تعديل غير موجود أو تذكر رقمًا أو شكلًا من خارج المصادر.',
     dLang: 'لغة الردود', dAuto: 'تلقائي (لغة التعليقات)', dRun: 'اقترح ردودًا', dRerun: 'أعد الاقتراح', dBusy: 'جارٍ إعداد المسودات… قد يستغرق دقيقة.', dDemo: 'معاينة تجريبية — قوالب ثابتة بدون ذكاء اصطناعي', dLive: 'سيُستخدم Claude عبر خادمك الوسيط',
@@ -42,7 +43,8 @@ const S = {
     applyBtn: 'Apply to the manuscript', applyBusy: 'Applying and re-reading…',
     applyNone: 'Accept at least one draft before applying.',
     applyDone: 'Version {v} created: {e} edit(s) applied, {m} location(s) marked for your decision.',
-    applyLast: 'Last applied: {d} — from version {a} to {b}: {e} edit(s), {m} marked location(s). The files are in the project file list.',
+    applyLast: 'Last applied: {d} — from version {a} to {b}: {e} edit(s), {m} marked location(s).',
+    dlClean: 'Clean copy (Word)', dlReview: 'Review copy, colour-marked (Word)', dlLog: 'Change log (Word)', dlMissing: 'File not found in this browser.',
     applyVerify: 'Post-apply verification: {s}', applyPass: 'all checks passed', applyFail: 'did not pass: {x}',
     dTitle: 'Suggested reply drafts', dSub: 'For each comment: a suggested professional reply, a manuscript edit where possible, and a question for you when data is missing. Nothing is used until you accept it. Drafts that claim a change not in the revised version, or cite a number, figure or table not in the sources, are withheld.',
     dLang: 'Reply language', dAuto: 'Auto (comments’ language)', dRun: 'Suggest replies', dRerun: 'Suggest again', dBusy: 'Preparing drafts… this may take a minute.', dDemo: 'Demo preview — fixed templates, no AI', dLive: 'Claude will be used via your proxy',
@@ -201,6 +203,12 @@ function applyBlock(p, run, rerender, drafts) {
       h('div', {}, C('applyLast', { d: fmtDate(applied.at), a: applied.baseVersion, b: applied.newVersion, e: applied.counts.edits, m: applied.counts.marks })),
       v && h('div', { class: v.pass ? 'muted' : 'warn' },
         C('applyVerify', { s: v.pass ? C('applyPass') : C('applyFail', { x: v.checks.filter((c) => !c.pass).map((c) => c[getLang()] || c.ar).join('، ') }) })),
+      h('div', { class: 'row gap wrap' }, [['review', 'btn btn-primary'], ['clean', 'btn'], ['log', 'btn']].map(([k, cls]) =>
+        h('button', { class: cls, onclick: async () => {
+          const f = await svc.appliedBlob(p.id, applied, k);
+          if (!f) { toast(C('dlMissing'), 'err'); return; }
+          await download(f.blob, f.name);
+        } }, icon('report', 16), C(k === 'review' ? 'dlReview' : k === 'clean' ? 'dlClean' : 'dlLog')))),
     ),
   );
 }

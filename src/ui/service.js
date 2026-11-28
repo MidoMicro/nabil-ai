@@ -208,13 +208,15 @@ export async function prepareFromReplies(projectId, runId, lang) {
   const log = await logBlob.arrayBuffer();
   const base = mEntry.name.replace(/\.docx$/i, '').replace(/-nabil-v\d+(-clean)?$/i, '');
   await addFile(projectId, 'manuscript', { name: `${base}-nabil-v${newVersion}.docx`, data: out.clean });
-  await db.put('files', { id: uid('file'), projectId, role: 'output', version: newVersion, name: `${base}-nabil-v${newVersion}-review.docx`, data: out.review });
-  await db.put('files', { id: uid('file'), projectId, role: 'output', version: newVersion, name: `${base}-nabil-v${newVersion}-changes-log.docx`, data: log });
+  const reviewFileId = uid('file'); const logFileId = uid('file');
+  await db.put('files', { id: reviewFileId, projectId, role: 'output', version: newVersion, name: `${base}-nabil-v${newVersion}-review.docx`, data: out.review });
+  await db.put('files', { id: logFileId, projectId, role: 'output', version: newVersion, name: `${base}-nabil-v${newVersion}-changes-log.docx`, data: log });
   const fresh = await db.get('runs', runId);
   fresh.compare = fresh.compare || {};
   fresh.compare.applied = {
     at: new Date().toISOString(), baseVersion: mEntry.version, newVersion, counts,
     cleanName: `${base}-nabil-v${newVersion}.docx`, reviewName: `${base}-nabil-v${newVersion}-review.docx`,
+    logName: `${base}-nabil-v${newVersion}-changes-log.docx`, reviewFileId, logFileId,
     rows: out.rows, verification: out.verification,
   };
   await db.put('runs', fresh);
@@ -260,6 +262,19 @@ export async function fileBlob(fileId) {
   const f = await db.get('files', fileId);
   return f ? { name: f.name, blob: new Blob([f.data], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }) } : null;
 }
+/**
+ * ملفات «تطبيق الردود على Word». قبل 0.19.4 لم يُحفظ معرّف نسختي المراجعة والسجل مع التشغيل، ولم يكن
+ * في الواجهة زر لتنزيلهما أصلًا؛ للتطبيقات القديمة يُبحث عن الملف باسمه بين ملفات المشروع.
+ */
+export async function appliedBlob(projectId, applied, kind) {
+  if (kind === 'clean') return manuscriptBlob(await getProject(projectId), applied.newVersion);
+  const id = kind === 'review' ? applied.reviewFileId : applied.logFileId;
+  if (id) return fileBlob(id);
+  const name = kind === 'review' ? applied.reviewName : (applied.logName || applied.reviewName?.replace(/-review\.docx$/, '-changes-log.docx'));
+  const f = (await db.byProject('files', projectId)).filter((x) => x.role === 'output' && x.name === name).at(-1);
+  return f ? fileBlob(f.id) : null;
+}
+
 export async function manuscriptBlob(p, version) {
   const e = p.files.manuscript.find((f) => f.version === version);
   return e ? fileBlob(e.fileId) : null;

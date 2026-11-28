@@ -125,3 +125,11 @@ describe('دليل الألوان في نسخة المراجعة', () => {
     expect(legend).not.toMatch(/#?C00000|#?1F7A1F|#?1F5F8B/); // لا ألوان مكتوبة بأرقامها في الواجهة
   });
 });
+
+describe('دليل الألوان صفحة مستقلة', () => {
+  it('ينتهي بفاصل صفحة قبل أول فقرة من المخطوطة', () => {
+    const src = fs.readFileSync(path.resolve('src/editor/docx-edit.js'), 'utf8');
+    const block = src.slice(src.indexOf('legendAtTop(lines, title) {'), src.indexOf('insertAfter(unitId'));
+    expect(block).toContain("'w:type', 'page'");
+  });
+});

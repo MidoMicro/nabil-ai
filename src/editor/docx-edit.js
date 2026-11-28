@@ -192,7 +192,11 @@ class Doc {
     const put = (node) => { if (first) first.parentNode.insertBefore(node, first); else this.body.insertBefore(node, child(this.body, 'sectPr') || null); };
     put(this.makeParagraph(ref, title, { bold: true }));
     for (const l of lines) put(this.makeParagraph(ref, l.text, { color: l.color, strike: !!l.strike, bold: true }));
-    put(this.makeParagraph(ref, '', null));
+    // فاصل صفحة: الدليل يقول «هذه الصفحة ليست من المخطوطة؛ احذفها»، فيجب أن يكون صفحة مستقلة فعلًا
+    const brP = this.makeParagraph(ref, '', null);
+    const r = this.el('r'); const br = this.el('br'); br.setAttributeNS(W, 'w:type', 'page');
+    r.appendChild(br); brP.appendChild(r);
+    put(brP);
     return { ok: true };
   }
 
