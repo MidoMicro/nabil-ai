@@ -15,6 +15,13 @@ const S = {
     letter: 'تنزيل مسودة خطاب الرد + جدول المتابعة (Word)', letterLang: 'لغة العناوين في الخطاب',
     notReady: 'خطاب الرد ليس جاهزًا للإرسال: {n} بند يحتاج تعديلًا أو قرارًا أو تحققًا. سيظهر مظللًا بالأصفر في الملف.', ready: 'كل البنود متحقق منها أو ردود مبررة؛ تبقى الصياغة النهائية لاعتماد المؤلفين.',
     honest: 'البرنامج لا يكتب «أضفنا» أو «صححنا» نيابة عنك. يُنقل ردك كما كتبته، ويُنبَّه على ما لم يظهر في النسخة المعدلة.',
+    applyTitle: 'تطبيق الردود المقبولة على المخطوطة',
+    applySub: 'ينشئ إصدارًا جديدًا من المخطوطة بالتعديلات التي قبلتها فقط: نسخة نظيفة، ونسخة مراجعة ملوّنة (أخضر مشطوب = محذوف، أحمر = جديد أو معدّل، أزرق = يحتاج قرارك)، وسجل تغييرات. المسودة التي لا تحمل نصًا بديلًا تُعلَّم في نسخة المراجعة ولا تُعدَّل تلقائيًا.',
+    applyBtn: 'طبّق على المخطوطة', applyBusy: 'جارٍ التطبيق وإعادة القراءة…',
+    applyNone: 'اقبل مسودة واحدة على الأقل قبل التطبيق.',
+    applyDone: 'أُنشئ الإصدار {v}: {e} تعديلًا مطبّقًا، {m} موضعًا معلَّمًا لقرارك.',
+    applyLast: 'آخر تطبيق: {d} — من الإصدار {a} إلى {b}: {e} تعديلًا، {m} موضعًا معلَّمًا. الملفات في قائمة ملفات المشروع.',
+    applyVerify: 'التحقق بعد التطبيق: {s}', applyPass: 'اجتاز كل الفحوص', applyFail: 'لم يجتز: {x}',
     dTitle: 'مسودات الردود المقترحة', dSub: 'لكل تعليق: رد مهني مقترح، واقتراح تعديل في المخطوطة إن أمكن، وسؤال لك عند نقص البيانات. لا يُستخدم أي اقتراح إلا بعد قبولك. البرنامج يحجب أي مسودة تدّعي تنفيذ تعديل غير موجود أو تذكر رقمًا أو شكلًا من خارج المصادر.',
     dLang: 'لغة الردود', dAuto: 'تلقائي (لغة التعليقات)', dRun: 'اقترح ردودًا', dRerun: 'أعد الاقتراح', dBusy: 'جارٍ إعداد المسودات… قد يستغرق دقيقة.', dDemo: 'معاينة تجريبية — قوالب ثابتة بدون ذكاء اصطناعي', dLive: 'سيُستخدم Claude عبر خادمك الوسيط',
     dMeta: 'آخر اقتراح: {d} — النموذج: {m} — مقبولة برمجيًا: {a}، محجوبة: {r}', dReply: 'الرد المقترح', dEdit: 'اقتراح تعديل المخطوطة', dCur: 'الحالي', dProp: 'المقترح', dQ: 'سؤال للمؤلف',
@@ -29,6 +36,13 @@ const S = {
     letter: 'Download draft response letter + tracking table (Word)', letterLang: 'Letter heading language',
     notReady: 'The response letter is not ready to send: {n} item(s) need a change, decision or verification. They are highlighted in yellow in the file.', ready: 'All items are verified or justified replies; final wording still needs the authors’ approval.',
     honest: 'The app never writes “we added” or “we corrected” for you. Your reply is copied as written, with a warning where the change is not found in the revised version.',
+    applyTitle: 'Apply accepted replies to the manuscript',
+    applySub: 'Creates a new manuscript version with only the edits you accepted: a clean copy, a colour-marked review copy (green struck-through = deleted, red = new or changed, blue = needs your decision), and a change log. A draft with no replacement text is marked in the review copy and never edited automatically.',
+    applyBtn: 'Apply to the manuscript', applyBusy: 'Applying and re-reading…',
+    applyNone: 'Accept at least one draft before applying.',
+    applyDone: 'Version {v} created: {e} edit(s) applied, {m} location(s) marked for your decision.',
+    applyLast: 'Last applied: {d} — from version {a} to {b}: {e} edit(s), {m} marked location(s). The files are in the project file list.',
+    applyVerify: 'Post-apply verification: {s}', applyPass: 'all checks passed', applyFail: 'did not pass: {x}',
     dTitle: 'Suggested reply drafts', dSub: 'For each comment: a suggested professional reply, a manuscript edit where possible, and a question for you when data is missing. Nothing is used until you accept it. Drafts that claim a change not in the revised version, or cite a number, figure or table not in the sources, are withheld.',
     dLang: 'Reply language', dAuto: 'Auto (comments’ language)', dRun: 'Suggest replies', dRerun: 'Suggest again', dBusy: 'Preparing drafts… this may take a minute.', dDemo: 'Demo preview — fixed templates, no AI', dLive: 'Claude will be used via your proxy',
     dMeta: 'Last run: {d} — model: {m} — passed checks: {a}, withheld: {r}', dReply: 'Suggested reply', dEdit: 'Suggested manuscript edit', dCur: 'Current', dProp: 'Proposed', dQ: 'Question for the author',
@@ -153,5 +167,38 @@ function draftsSection(p, run, rerender) {
         ] : h('div', { class: 'small' }, d.reasons.map(reasonText).join('، ')),
       );
     }),
+    meta && applyBlock(p, run, rerender, drafts),
+  );
+}
+
+const aBusy = { on: false };
+/** تطبيق المسودات المقبولة على المخطوطة: إصدار جديد + نسخة مراجعة ملوّنة + سجل. */
+function applyBlock(p, run, rerender, drafts) {
+  const applied = run.compare?.applied;
+  const accepted = Object.values(drafts).filter((d) => d.ok && d.decision === 'accepted').length;
+  const go = async () => {
+    if (aBusy.on) return;
+    if (!accepted) { toast(C('applyNone'), 'err'); return; }
+    aBusy.on = true; rerender();
+    try {
+      const r = await svc.prepareFromReplies(p.id, run.id, p.reportLang || getLang());
+      toast(C('applyDone', { v: r.newVersion, e: r.counts.edits, m: r.counts.marks }), 'ok');
+    } catch (e) { toast(getLang() === 'ar' && e.messageAr ? e.messageAr : e.message, 'err'); }
+    aBusy.on = false; rerender();
+  };
+  const v = applied?.verification;
+  return h('div', { class: 'card sub' },
+    h('div', { class: 'row between wrap' },
+      h('h4', {}, icon('report', 16), ' ', C('applyTitle')),
+      h('button', { class: 'btn btn-primary', disabled: aBusy.on || !accepted, onclick: go }, icon('play', 16), C('applyBtn')),
+    ),
+    h('p', { class: 'muted small' }, C('applySub')),
+    aBusy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, C('applyBusy'))),
+    !accepted && !aBusy.on && h('div', { class: 'small muted' }, C('applyNone')),
+    applied && h('div', { class: 'small' },
+      h('div', {}, C('applyLast', { d: fmtDate(applied.at), a: applied.baseVersion, b: applied.newVersion, e: applied.counts.edits, m: applied.counts.marks })),
+      v && h('div', { class: v.pass ? 'muted' : 'warn' },
+        C('applyVerify', { s: v.pass ? C('applyPass') : C('applyFail', { x: v.checks.filter((c) => !c.pass).map((c) => c[getLang()] || c.ar).join('، ') }) })),
+    ),
   );
 }

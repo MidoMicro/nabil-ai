@@ -2,8 +2,9 @@
 import * as db from '../store/db.js';
 import { sha256Hex, uid } from '../core/text.js';
 import { sniffType, checkSize, FileRejected } from '../readers/guard.js';
-import { runAnalysis } from '../engine/run.js';
+import { runAnalysis, manuscriptLayout } from '../engine/run.js';
 import { buildPlan } from '../editor/plan.js';
+import { editsFromDrafts } from '../editor/reply-edits.js';
 import { prepareManuscript } from '../editor/prepare.js';
 import { changesLogBuffer } from '../report/changes-log.js';
 import { readDocx } from '../readers/docx.js';
@@ -182,6 +183,41 @@ export async function setPlanDecision(projectId, runId, key, patch) {
   p.plan.decisions[key] = { ...cur, ...patch, input: { ...(cur.input || {}), ...(patch.input || {}) }, updatedAt: new Date().toISOString() };
   await updateProject(p);
   return p;
+}
+
+
+/**
+ * المرحلة 4ب ← Word: يطبّق مسودات الردود المقبولة على النسخة المعدّلة من المخطوطة.
+ * يسلّم نسخة نظيفة ونسخة مراجعة ملوّنة وسجل تغييرات، ولا يلمس مسودة لم يقبلها المؤلف.
+ */
+export async function prepareFromReplies(projectId, runId, lang) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  if (run.options.path !== 'compare') throw Object.assign(new Error('compare run required'), { messageAr: 'هذا الإجراء يخص مسار مقارنة النسخ.' });
+  const { items, decisions, counts } = editsFromDrafts(run, lang);
+  if (!items.length) throw Object.assign(new Error('no accepted drafts'), { messageAr: 'لا توجد مسودة ردّ مقبولة بعد. اقبل المسودات التي تريد تطبيقها أولًا.' });
+  // الأساس هو النسخة المعدّلة التي قُورنت فعلًا (B)، لا الأصل
+  const mEntry = p.files.manuscript.find((f) => f.version === run.fileVersions.manuscript);
+  const mData = await db.get('files', mEntry.fileId);
+  const map = await readDocx(mData.data.slice(0), { fileName: mEntry.name, version: mEntry.version });
+  const layout = manuscriptLayout(map);
+  const out = await prepareManuscript({ origBuf: mData.data, fileName: mEntry.name, version: mEntry.version, items, decisions, layout, lang });
+  const newVersion = (p.files.manuscript.at(-1)?.version || 0) + 1;
+  const logBlob = await changesLogBuffer({ rows: out.rows, verification: out.verification, fileName: mEntry.name, baseVersion: mEntry.version, newVersion, lang, blob: true });
+  const log = await logBlob.arrayBuffer();
+  const base = mEntry.name.replace(/\.docx$/i, '').replace(/-nabil-v\d+(-clean)?$/i, '');
+  await addFile(projectId, 'manuscript', { name: `${base}-nabil-v${newVersion}.docx`, data: out.clean });
+  await db.put('files', { id: uid('file'), projectId, role: 'output', version: newVersion, name: `${base}-nabil-v${newVersion}-review.docx`, data: out.review });
+  await db.put('files', { id: uid('file'), projectId, role: 'output', version: newVersion, name: `${base}-nabil-v${newVersion}-changes-log.docx`, data: log });
+  const fresh = await db.get('runs', runId);
+  fresh.compare = fresh.compare || {};
+  fresh.compare.applied = {
+    at: new Date().toISOString(), baseVersion: mEntry.version, newVersion, counts,
+    cleanName: `${base}-nabil-v${newVersion}.docx`, reviewName: `${base}-nabil-v${newVersion}-review.docx`,
+    rows: out.rows, verification: out.verification,
+  };
+  await db.put('runs', fresh);
+  return fresh.compare.applied;
 }
 
 /** يطبّق الخطة: نسخة نظيفة (إصدار جديد للمخطوطة) + نسخة مراجعة + سجل تغييرات + تحقق + إعادة فحص. */

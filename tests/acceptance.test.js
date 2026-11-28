@@ -342,14 +342,16 @@ describe('المرحلة 3 — خطة التعديل وتطبيقها', () => {
     expect(out.verification.checks.map((c) => c.id)).toEqual(['numbers', 'tables', 'drawings', 'captions', 'references', 'paragraphs']);
     expect(out.verification.reviewReadable).toBe(true);
   });
-  it('نسخة المراجعة: أحمر للجديد، مشطوب للمحذوف، أصفر لقرار المؤلف؛ والنظيفة بلا تلوين', async () => {
+  // نظام الألوان المعتمد: أحمر = جديد/معدّل، أخضر مشطوب = محذوف، أزرق = قرار المؤلف.
+  it('نسخة المراجعة ملوّنة بالنظام المعتمد، والنظيفة بلا تلوين', async () => {
     const xr = await (await JSZip.loadAsync(out.review)).file('word/document.xml').async('string');
     const xc = await (await JSZip.loadAsync(out.clean)).file('word/document.xml').async('string');
     expect(xr).toContain('w:val="C00000"');
+    expect(xr).toContain('w:val="1F7A1F"');
     expect(xr).toContain('<w:strike/>');
-    expect(xr).toContain('w:val="yellow"');
-    expect(xc).not.toContain('w:val="C00000"');
-    expect(xc).not.toContain('w:val="yellow"');
+    expect(xr).toContain('w:val="1F5F8B"');
+    expect(xr).not.toContain('w:val="yellow"');
+    for (const c of ['C00000', '1F7A1F', '1F5F8B']) expect(xc).not.toContain(`w:val="${c}"`);
     expect(xc).toContain('0.7%');
   });
   it('لا يُضاف إقرار بدون نص المؤلف: الموافقة بلا نص لا تُطبَّق', () => {

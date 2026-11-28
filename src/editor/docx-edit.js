@@ -7,8 +7,12 @@ import { hasArabic } from '../core/text.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
-const RED = 'C00000';
-const GRAY = '808080';
+// نظام ألوان نسخة المراجعة (معتمد من المالك 2026-11-28):
+// أخضر مشطوب = نص محذوف · أحمر = نص جديد أو معدّل · أزرق = موضع يحتاج قرار المؤلف.
+// تغييرها يتم من هنا وحدها.
+const RED = 'C00000';      // جديد أو معدّل
+const GREEN = '1F7A1F';    // محذوف (مع شطب)
+const BLUE = '1F5F8B';     // يحتاج قرار المؤلف
 
 const kids = (n) => { const o = []; for (let c = n?.firstChild; c; c = c.nextSibling) if (c.nodeType === 1) o.push(c); return o; };
 const isW = (n, name) => n && n.localName === name && n.namespaceURI === W;
@@ -151,7 +155,7 @@ class Doc {
     first.n.setAttributeNS(XML_NS, 'xml:space', 'preserve');
     const insertAfterRun = (ref, run) => ref.parentNode.insertBefore(run, ref.nextSibling);
     let anchor = firstRun;
-    if (mode === 'review') { const del = this.makeRun(firstRun, removed, { color: GRAY, strike: true }); insertAfterRun(anchor, del); anchor = del; }
+    if (mode === 'review') { const del = this.makeRun(firstRun, removed, { color: GREEN, strike: true }); insertAfterRun(anchor, del); anchor = del; }
     if (newText) { const ins = this.makeRun(firstRun, newText, mode === 'review' ? { color: RED } : null); insertAfterRun(anchor, ins); anchor = ins; }
     if (after) {
       if (last === first) { insertAfterRun(anchor, this.makeRun(firstRun, after, null)); }
@@ -182,7 +186,7 @@ class Doc {
     let anchor = e.node;
     for (const spec of paragraphs) {
       const ref = spec.refUnitId ? this.index.get(spec.refUnitId)?.node : e.node;
-      const np = this.makeParagraph(ref, spec.text, mode === 'review' ? { color: RED, ...(spec.highlight ? { highlight: 'yellow' } : {}) } : null);
+      const np = this.makeParagraph(ref, spec.text, mode === 'review' ? (spec.highlight ? { color: BLUE, bold: true } : { color: RED }) : null);
       anchor.parentNode.insertBefore(np, anchor.nextSibling);
       anchor = np;
     }
@@ -194,7 +198,7 @@ class Doc {
     const target = e?.node || null;
     for (const spec of paragraphs) {
       const ref = spec.refUnitId ? this.index.get(spec.refUnitId)?.node : target;
-      const np = this.makeParagraph(ref, spec.text, spec.marker ? { highlight: 'yellow' } : mode === 'review' ? { color: RED } : null);
+      const np = this.makeParagraph(ref, spec.text, spec.marker ? { color: BLUE, bold: true } : mode === 'review' ? { color: RED } : null);
       if (target) target.parentNode.insertBefore(np, target);
       else {
         const sect = child(this.body, 'sectPr');
@@ -210,7 +214,7 @@ class Doc {
     if (!paras.length) return { ok: false, reason: 'unit_not_found' };
     const p = paras[0];
     const refRun = kids(p).find((k) => isW(k, 'r'));
-    p.appendChild(this.makeRun(refRun, `  [${note}]`, { highlight: 'yellow', noBold: true }));
+    p.appendChild(this.makeRun(refRun, `  [${note}]`, { color: BLUE, noBold: true }));
     return { ok: true };
   }
 
