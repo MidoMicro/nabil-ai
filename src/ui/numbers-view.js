@@ -11,7 +11,7 @@ import { getSettings, isConnected, ensureConsent, errorText } from './academic-v
 const T = {
   ar: {
     title: 'اتساق الأرقام عبر المخطوطة',
-    sub: 'يرسل الجمل وخلايا الجداول التي تحمل أرقامًا — من المخطوطة كلها في طلب واحد — ليقارن القيم المتباعدة التي لا تجتمع في دفعة واحدة من التحليل السياقي. لا يحكم على نقص أو غياب، ولا يفحص المواضع الخالية من الأرقام.',
+    sub: 'يرسل من كل موضع جمله الحاملة للأرقام فقط — من المخطوطة كلها في طلب واحد — ليقارن القيم المتباعدة التي لا تجتمع في دفعة واحدة من التحليل السياقي. لا يحكم على نقص أو غياب، ولا يفحص المواضع الخالية من الأرقام.',
     live: 'سيُستخدم Claude عبر خادمك الوسيط', demo: 'يحتاج الاتصال بالخادم الوسيط',
     run: 'فحص اتساق الأرقام', rerun: 'إعادة فحص الأرقام', running: 'جارٍ فحص الأرقام… قد يستغرق دقيقة.',
     notRun: 'لم يُشغَّل بعد على هذا التشغيل.',
@@ -28,7 +28,7 @@ const T = {
   },
   en: {
     title: 'Numeric consistency across the manuscript',
-    sub: 'Sends the sentences and table cells that carry numbers — from the whole manuscript in one request — to compare values that sit far apart and never meet in a single contextual batch. It makes no judgement about missing content and does not check locations without numbers.',
+    sub: 'Sends each location’s number-bearing sentences only — from the whole manuscript in one request — to compare values that sit far apart and never meet in a single contextual batch. It makes no judgement about missing content and does not check locations without numbers.',
     live: 'Claude will be used via your proxy', demo: 'Needs the proxy connection',
     run: 'Check numeric consistency', rerun: 'Re-check numbers', running: 'Checking numbers… this may take a minute.',
     notRun: 'Not run yet for this run.',

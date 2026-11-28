@@ -382,14 +382,33 @@ export function hasDataNumber(text) {
  * حزمة واحدة بكل المواضع الحاملة لأرقام بيانات من المخطوطة كلها.
  * عند تجاوز الحد تُقتطع المواضع الأقل كثافة رقمية، ويُسجَّل ذلك في التغطية.
  */
+/**
+ * يقتطع من الفقرة الجمل الحاملة لأرقام بيانات وحدها.
+ * إرسال الفقرة كاملة من أجل رقم فيها أهدر المساحة: على مخطوطة حقيقية وصل 42 موضعًا
+ * من 65 ثم امتلأت الحزمة. الاقتطاع يُبقي النص مقتطفًا حرفيًا من الموضع فيبقى التحقق صالحًا.
+ */
+export function numberSentences(text, maxChars = 700) {
+  const t = String(text || '');
+  if (t.length <= 200) return t;
+  const parts = t.split(/(?<=[.!?؟])\s+/);
+  const keep = parts.filter((x) => hasDataNumber(x));
+  if (!keep.length) return t.slice(0, maxChars);
+  const out = keep.join(' … ');
+  return out.length <= maxChars ? out : `${out.slice(0, maxChars)}…`;
+}
+
+/**
+ * حزمة واحدة بكل المواضع الحاملة لأرقام بيانات من المخطوطة كلها، مقتطعة إلى جملها الرقمية.
+ * عند تجاوز الحد تُقتطع المواضع الأقل كثافة رقمية، ويُسجَّل ذلك في التغطية.
+ */
 export function buildNumbersPacket(map, { maxChars = MAX_PACKET_CHARS } = {}) {
   const all = Object.values(map.units).filter((u) => u.text && u.text.trim());
   const candidates = all.filter((u) => !EXCLUDED.has(u.section) && hasDataNumber(u.text));
-  const size = (u) => u.text.length + u.id.length + 20;
+  const trimmed = new Map(candidates.map((u) => [u.id, u.kind === 'cell' ? u.text : numberSentences(u.text)]));
+  const size = (u) => trimmed.get(u.id).length + u.id.length + 20;
   const order = new Map(all.map((u, i) => [u.id, i]));
-  // الأولوية لما يحمل أرقامًا أكثر، ثم للترتيب في المستند
   const ranked = [...candidates].sort((a, b) => {
-    const d = (b.text.match(/\d/g) || []).length - (a.text.match(/\d/g) || []).length;
+    const d = (trimmed.get(b.id).match(/\d/g) || []).length - (trimmed.get(a.id).match(/\d/g) || []).length;
     return d || order.get(a.id) - order.get(b.id);
   });
   const chosen = []; let chars = 0; const omitted = [];
@@ -398,7 +417,7 @@ export function buildNumbersPacket(map, { maxChars = MAX_PACKET_CHARS } = {}) {
     chosen.push(u); chars += size(u);
   }
   chosen.sort((a, b) => order.get(a.id) - order.get(b.id));
-  const units = chosen.map((u) => ({ id: u.id, section: u.section, kind: u.kind, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) }));
+  const units = chosen.map((u) => ({ id: u.id, section: u.section, kind: u.kind, text: trimmed.get(u.id), ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) }));
   return {
     units, chars,
     coverage: {

@@ -129,3 +129,54 @@ describe('سطر مصدر التقرير يذكر تمريرة الأرقام', 
     expect(text).toContain('2 judgement(s) were withheld');
   });
 });
+
+describe('اقتطاع الجمل الرقمية يرفع التغطية', () => {
+  it('يُبقي الجمل الحاملة لأرقام ويحذف ما بينها، ويعلّم موضع الحذف', async () => {
+    const { numberSentences } = await import('../src/ai/contextual.js');
+    const filler = 'Further discussion of the policy context follows, with no numeric content whatsoever here. ';
+    const long = `${filler.repeat(3)}The outbreak comprised 34 confirmed infections. ${filler.repeat(3)}Twenty-one of 33 secondary cases were reported.`;
+    const out = numberSentences(long);
+    expect(out.length).toBeLessThan(long.length / 3);
+    expect(out).toContain('34 confirmed infections');
+    expect(out).toContain('33 secondary cases');
+    expect(out).toContain('…');
+    expect(out).not.toContain('policy context');
+  });
+
+  it('الفقرة القصيرة تُرسل كما هي، والمقطع المقتطع يبقى حرفيًا من الموضع', async () => {
+    const { numberSentences } = await import('../src/ai/contextual.js');
+    expect(numberSentences('Mortality was 14% in the treated arm.')).toBe('Mortality was 14% in the treated arm.');
+    const src = `${'Context sentence with nothing of interest at all in it here. '.repeat(4)}Mortality was 14% in the treated arm. More context without data to pad this out further.`;
+    for (const piece of numberSentences(src).split(' … ')) expect(src).toContain(piece.replace(/…$/, ''));
+  });
+
+  it('التغطية ترتفع فعليًا عند الحد نفسه بعد الاقتطاع', async () => {
+    const { buildNumbersPacket } = await import('../src/ai/contextual.js');
+    const filler = 'A long background sentence that carries no data values at all and only adds length. ';
+    const units = {};
+    for (let i = 1; i <= 30; i++) units[`P${i}`] = { id: `P${i}`, kind: 'para', section: 'body', text: `${filler.repeat(4)}The group had ${i * 3} patients and ${i}% mortality.`, label: { ar: 'م', en: 'L' } };
+    const m = { fileName: 'm.docx', version: 1, units };
+    const pk = buildNumbersPacket(m, { maxChars: 4000 });
+    expect(pk.coverage.withNumbers).toBe(30);
+    expect(pk.coverage.sent).toBe(30);           // الثلاثون كلهم يدخلون بعد الاقتطاع
+    expect(pk.coverage.truncated).toBe(false);
+    expect(pk.units.every((u) => !u.text.includes('background sentence'))).toBe(true);
+  });
+
+  it('المقتطع يظل يمر من التحقق لأنه نص حرفي من الموضع', async () => {
+    const { buildNumbersPacket, verifyContextual } = await import('../src/ai/contextual.js');
+    const filler = 'Background with no values whatsoever in this sentence at all here. ';
+    const m = { fileName: 'm.docx', version: 1, units: {
+      P1: { id: 'P1', kind: 'para', section: 'body', text: `${filler.repeat(4)}The cluster had 34 confirmed infections.`, label: { ar: 'أ', en: 'A' } },
+      P2: { id: 'P2', kind: 'para', section: 'body', text: `${filler.repeat(4)}Twenty-one of 33 secondary cases were counted.`, label: { ar: 'ب', en: 'B' } },
+    } };
+    const pk = buildNumbersPacket(m);
+    const raw = { findings: [{ category: 'consistency', status: 'needs_author_data', priority: 'high',
+      title: 'Counts do not line up', fact: 'One place reports 34 confirmed infections and another reports 33 secondary cases.',
+      assessment: 'The index case count is not stated.', action: 'State it.',
+      evidence: [{ id: 'P1', quote: 'The cluster had 34 confirmed infections' }, { id: 'P2', quote: 'Twenty-one of 33 secondary cases' }] }] };
+    const out = verifyContextual(raw, m, pk, { lang: 'en', keyPrefix: 'review:num', only: ['consistency'], forbidAbsence: true });
+    expect(out.rejected).toEqual([]);
+    expect(out.findings).toHaveLength(1);
+  });
+});
