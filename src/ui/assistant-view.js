@@ -172,6 +172,9 @@ export function assistantCard(p, run, rerender, openFinding) {
     state.busy = false; rerender();
   };
 
+  // آخر رسالة ظاهرة دائمًا: صندوق الرسائل له تمرير خاص، وكان الرد الجديد يختفي أسفله
+  const msgs = turns.length > 0 ? h('div', { class: 'msgs' }, turns.map((t) => turnView(t, keyByAlias, openFinding))) : null;
+  if (msgs) requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
   return h('div', { class: 'card ctx-card assistant-card' },
     h('div', { class: 'row between wrap' },
       h('div', {},
@@ -180,7 +183,7 @@ export function assistantCard(p, run, rerender, openFinding) {
       h('div', { class: `small ${capped ? 'strong' : 'muted'}` }, C('left', { n: usage.left, cap: usage.cap })),
     ),
     h('p', { class: 'muted small' }, C('sub')),
-    turns.length > 0 && h('div', { class: 'msgs' }, turns.map((t) => turnView(t, keyByAlias, openFinding))),
+    msgs,
     turns.length > 0 && h('div', { class: 'muted small' }, C('idHint')),
     state.busy && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, C('sending'))),
     capped

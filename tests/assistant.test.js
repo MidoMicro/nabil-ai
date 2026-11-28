@@ -65,7 +65,7 @@ describe('المساعد: حالات القبول (claude/08 §8)', () => {
   });
 
   it('٢ب. معرّف موجود في التشغيل لكنه لم يُرسل (بعد الترشيح) ⟵ مرفوض أيضًا', () => {
-    const p = pk('q', { maxChars: 2600 });
+    const p = pk('q', { maxChars: 2300 });
     expect(p.filtered).toBe(true);
     const missing = ['F001', 'F002', 'F003'].find((id) => !p.sent.has(id));
     expect(missing).toBeTruthy();
@@ -273,5 +273,26 @@ describe('لغة الرد', () => {
     await runAssistant({ project, run, question: 'Where should I start?', provider, lang: 'ar' });
     await runAssistant({ project, run, question: 'Where should I start?', provider });
     expect(seen).toEqual(['en', 'ar', 'en']);
+  });
+});
+
+describe('الترشيح: حالة ANDV (سؤال الأرقام بعد رد عن المراجع)', () => {
+  it('سؤال له موضوع يتبع موضوعه، ولا تزاحمه ملاحظات الرد السابق', () => {
+    const cites = Array.from({ length: 60 }, (_, i) => F(`F${String(i + 1).padStart(3, '0')}`, `review:citation_mismatch:u${i}:${i}`, {
+      category: { ar: 'الاستشهادات والمراجع', en: 'Citations and references' }, priority: 'high', status: 'needs_verification',
+      title: { ar: `موضوع المرجع ${i} لا يناسب الجملة`, en: `Reference ${i} does not match` }, fact: { ar: 'ب'.repeat(450), en: 'b'.repeat(450) },
+      evidence: [ev(`P${i}`, `الفقرة ${i}`, 'x'.repeat(220)), ev(`R${i}`, `المرجع ${i}`, 'y'.repeat(220))],
+    }));
+    const nums = [F('C001', 'review:num:consistency:P3', { priority: 'medium', title: { ar: 'عدد الحالات يختلف بين الملخص والنتائج', en: 'Case count differs between abstract and results' } }),
+      F('C002', 'review:num:consistency:P9', { priority: 'medium', title: { ar: '23 دولة مقابل 32', en: '23 countries vs 32' } })];
+    const big = mkRun([...cites, ...nums]);
+    const history = [{ role: 'user', text: 'بماذا أبدأ؟' }, { role: 'assistant', ok: true, answer: 'x', findingKeys: cites.slice(0, 20).map((f) => f.key) }];
+    const p = buildAssistantPacket({ project, run: big, question: 'Show the findings related to numbers', history, lang: 'en' });
+    expect(p.filtered).toBe(true);
+    expect(p.sent.has('C001')).toBe(true);
+    expect(p.sent.has('C002')).toBe(true);
+    // سؤال متابعة بلا موضوع: ملاحظات الرد السابق تتقدم
+    const f2 = buildAssistantPacket({ project, run: big, question: 'اشرح الثانية', history, lang: 'ar' });
+    for (const f of cites.slice(0, 5)) expect(f2.sent.has(f.id)).toBe(true);
   });
 });

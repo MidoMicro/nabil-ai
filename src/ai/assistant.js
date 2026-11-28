@@ -58,18 +58,18 @@ function compactFinding(f, alias, lang, followUps) {
     priority: f.priority,
     priorityLabel: L(PRIORITY[f.priority], lang),
     followUp: L(FOLLOW[followUps?.[f.key]?.status || f.followUp], lang),
-    method: L(METHOD[f.method], lang) || f.method,
     path: L(PATHS[f.path], lang),
-    fact: cut(L(f.fact, lang), 600),
+    fact: cut(L(f.fact, lang), 450),
   };
-  const opt = { statusReason: [f.statusReason, 300], assessment: [f.assessment, 400], action: [f.action, 400], authorData: [f.authorData, 300], scope: [f.scope, 300] };
+  // أحجام مقتصدة: كل حرف يُوفَّر يسمح بملاحظة أخرى في الطلب (على ANDV دخلت 17 من 96 بالأحجام الأولى)
+  const opt = { statusReason: [f.statusReason, 200], assessment: [f.assessment, 250], action: [f.action, 250], authorData: [f.authorData, 200], scope: [f.scope, 150] };
   for (const [k, [v, n]] of Object.entries(opt)) { const s = cut(L(v, lang), n); if (s) out[k] = s; }
   if (f.requirement) {
     const texts = f.requirement.texts ? f.requirement.texts.map((x) => x.text) : [f.requirement.text];
     out.requirement = texts.filter(Boolean).map((x) => cut(x, 400));
   }
   // المقتطف يُقتطع من بدايته فيبقى نصًا حرفيًا من المخطوطة، فيصلح أساسًا لتحقق الاقتباس
-  out.evidence = (f.evidence || []).slice(0, 3).map((e) => ({ location: cut(L(e.label, lang), 120), file: `${e.fileName} v${e.version}`, excerpt: cut(e.excerpt, 300) }));
+  out.evidence = (f.evidence || []).slice(0, 2).map((e) => ({ location: cut(L(e.label, lang), 100), ...(e.role && e.role !== 'manuscript' ? { file: `${e.fileName} v${e.version}` } : {}), excerpt: cut(e.excerpt, 220) }));
   return out;
 }
 
@@ -112,10 +112,12 @@ const TOPICS = [
 ];
 
 /** درجة صلة الملاحظة بالسؤال: المعرّف المذكور أولًا، ثم الموضوع، ثم الكلمات المشتركة. */
-function relevance(f, alias, q, qTokens, lastCited) {
+function relevance(f, alias, q, qTokens, lastCited, focused) {
   let s = 0;
   if (new RegExp(`(^|[^A-Za-z0-9])${alias.replace(/[-]/g, '\\-')}(?![0-9-])`, 'i').test(q)) s += 100;
-  if (lastCited.has(f.key)) s += 30;
+  // ملاحظات الرد السابق تُقدَّم لسؤال المتابعة («اشرح الثانية») فقط. سؤال له موضوع أو معرّف يتبع موضوعه:
+  // على ANDV ملأت 17 ملاحظة مراجع من الرد السابق الحزمة كلها، فلم تصل ملاحظات الأرقام لسؤال عن الأرقام.
+  if (!focused && lastCited.has(f.key)) s += 30;
   for (const [re, pred] of TOPICS) if (re.test(q) && pred(f)) s += 20;
   const ft = new Set(contentTokens(`${L(f.title, 'ar')} ${L(f.title, 'en')} ${L(f.fact, 'ar')} ${L(f.fact, 'en')} ${L(f.category, 'ar')} ${L(f.category, 'en')}`));
   for (const t of qTokens) if (ft.has(t)) s += 5;
@@ -150,7 +152,8 @@ export function buildAssistantPacket({ project, run, followUps = {}, question, h
     filtered = true;
     const q = String(question || '');
     const qTokens = contentTokens(q);
-    const ranked = compact.map((x, i) => ({ ...x, i, s: relevance(x.f, x.c.id, q, qTokens, lastCited) + (ACTIONABLE(x.f) ? 2 : 0) + (PRIO_W[x.f.priority] || 0) }))
+    const focused = TOPICS.some(([re]) => re.test(q)) || new RegExp(ID_RE.source).test(q);
+    const ranked = compact.map((x, i) => ({ ...x, i, s: relevance(x.f, x.c.id, q, qTokens, lastCited, focused) + (ACTIONABLE(x.f) ? 2 : 0) + (PRIO_W[x.f.priority] || 0) }))
       .sort((a, b) => b.s - a.s || a.i - b.i);
     chosen = []; let n = base;
     for (const x of ranked) { const sz = sizeOf(x.c); if (n + sz > maxChars) continue; chosen.push(x); n += sz; }
