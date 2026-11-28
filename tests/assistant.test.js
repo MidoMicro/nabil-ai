@@ -335,3 +335,18 @@ describe('سجل المحادثة في الحزمة', () => {
     expect(p.payload.history[1].text.length).toBe(500);
   });
 });
+
+describe('اختبار الاتصال من الإعدادات', () => {
+  it('طلب فارغ إلى المساعد يفحص الموقع والرمز ولا يصل للنموذج', async () => {
+    const worker = (await import('../worker/nabil-proxy.js')).default;
+    const env = { ANTHROPIC_API_KEY: 'k', ACCESS_CODE: 'c', ALLOWED_ORIGINS: 'https://nabilai.app' };
+    const realFetch = globalThis.fetch; const spy = vi.fn(); globalThis.fetch = spy;
+    try {
+      const call = (origin, code) => worker.fetch(new Request('https://w.test/v1/assistant', { method: 'POST', headers: { Origin: origin, 'X-Nabil-Access': code }, body: '{}' }), env).then(async (r) => (await r.json()).error);
+      expect(await call('https://nabilai.app', 'c')).toBe('bad_size');
+      expect(await call('https://nabilai.app', 'wrong')).toBe('bad_access_code');
+      expect(await call('https://evil.test', 'c')).toBe('origin_not_allowed');
+      expect(spy).not.toHaveBeenCalled();
+    } finally { globalThis.fetch = realFetch; }
+  });
+});

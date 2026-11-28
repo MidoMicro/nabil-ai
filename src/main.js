@@ -16,7 +16,7 @@ import { referenceCheckCard } from './ui/reference-check-view.js';
 import { compareView } from './ui/compare-view.js';
 import { assistantCard } from './ui/assistant-view.js';
 
-const APP_VERSION = '0.19.5';
+const APP_VERSION = '0.19.6';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();

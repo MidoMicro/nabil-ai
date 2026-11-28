@@ -36,7 +36,8 @@ const S = {
     errors: { bad_access_code: 'رمز الدخول غير صحيح.', origin_not_allowed: 'هذا الموقع غير مسموح في إعدادات الخادم الوسيط.', not_configured: 'الخادم الوسيط لم يُضبط بعد (المفتاح أو الرمز).', too_long: 'النص أطول من المسموح.', rate_limited: 'ضغط مؤقت على الخدمة؛ حاول بعد قليل.', upstream_auth: 'مفتاح Claude API غير صالح في الخادم الوسيط.', upstream_bad_request: 'رفض Claude API الطلب.', model_output_invalid: 'رد النموذج غير صالح؛ أعد المحاولة.', network: 'تعذر الاتصال بالخادم الوسيط.' },
     setTitle: 'الإعدادات — الاتصال بالذكاء الاصطناعي', setIntro: 'المفتاح لا يُكتب هنا أبدًا. المفتاح محفوظ في خادمك الوسيط (Cloudflare). هنا فقط عنوان الخادم ورمز الدخول الخاص بك.',
     proxyUrl: 'عنوان الخادم الوسيط', accessCode: 'رمز الدخول', save: 'حفظ', test: 'اختبار الاتصال', clearConn: 'إلغاء الاتصال',
-    saved: 'حُفظت الإعدادات.', testOk: 'الخادم يعمل ومضبوط.', testBad: 'الخادم يعمل لكنه غير مضبوط بالكامل.', testFail: 'تعذر الوصول للخادم.',
+    saved: 'حُفظت الإعدادات.', testOk: 'الخادم يعمل، وهذا الموقع مسموح له، ورمز الدخول صحيح.', testBad: 'الخادم يعمل لكنه غير مضبوط بالكامل.', testFail: 'تعذر الوصول للخادم.',
+    testBadCode: 'الخادم يعمل، لكن رمز الدخول غير صحيح. اكتب الرمز نفسه المحفوظ في ACCESS_CODE على Cloudflare.', testOrigin: 'الخادم يعمل، لكن عنوان هذا الموقع غير موجود في ALLOWED_ORIGINS على Cloudflare.', testHint: 'الاختبار لا يرسل نصًا للذكاء الاصطناعي ولا يكلّف شيئًا.',
     privacy: 'أين تذهب البيانات؟ الفحوص العادية تتم على جهازك. «الصياغة الأكاديمية» فقط ترسل النص الذي تختاره، بعد موافقتك، إلى Claude API عبر خادمك.',
     suggest: 'اقترح صياغة أكاديمية', suggestBlocked: 'المقترح غيّر عنصرًا مقفولًا فرُفض. عدّل يدويًا.',
   },
@@ -59,7 +60,8 @@ const S = {
     errors: { bad_access_code: 'Wrong access code.', origin_not_allowed: 'This site is not allowed in the proxy settings.', not_configured: 'The proxy is not configured yet (key or code).', too_long: 'Text is too long.', rate_limited: 'Service busy; try again shortly.', upstream_auth: 'The Claude API key in the proxy is invalid.', upstream_bad_request: 'The Claude API rejected the request.', model_output_invalid: 'Invalid model response; try again.', network: 'Could not reach the proxy.' },
     setTitle: 'Settings — AI connection', setIntro: 'The API key is never entered here. It lives in your proxy (Cloudflare). Here you only set the proxy address and your access code.',
     proxyUrl: 'Proxy URL', accessCode: 'Access code', save: 'Save', test: 'Test connection', clearConn: 'Disconnect',
-    saved: 'Settings saved.', testOk: 'Proxy is up and configured.', testBad: 'Proxy is up but not fully configured.', testFail: 'Could not reach the proxy.',
+    saved: 'Settings saved.', testOk: 'The proxy is up, this site is allowed, and the access code is correct.', testBad: 'Proxy is up but not fully configured.', testFail: 'Could not reach the proxy.',
+    testBadCode: 'The proxy is up, but the access code is wrong. Enter the same code stored in ACCESS_CODE on Cloudflare.', testOrigin: 'The proxy is up, but this site’s address is not in ALLOWED_ORIGINS on Cloudflare.', testHint: 'The test sends no text to the AI and costs nothing.',
     privacy: 'Where does data go? Regular checks run on your device. Only Academic Style sends the text you choose, after your consent, to the Claude API through your proxy.',
     suggest: 'Suggest academic wording', suggestBlocked: 'The suggestion changed a locked element and was rejected. Edit manually.',
   },
@@ -197,9 +199,14 @@ export function settingsView(rerender) {
       h('button', { class: 'btn', onclick: async () => {
         clear(status);
         try {
-          const r = await fetch(`${url.value.trim().replace(/\/+$/, '')}/health`);
-          const d = await r.json();
-          status.append(h('div', { class: `alert ${d.configured ? 'alert-ok' : 'alert-warn'} small` }, d.configured ? A('testOk') : A('testBad')));
+          const base = url.value.trim().replace(/\/+$/, '');
+          const d = await (await fetch(`${base}/health`)).json();
+          if (!d.configured) { status.append(h('div', { class: 'alert alert-warn small' }, A('testBad'))); return; }
+          // /health لا يفحص الرمز ولا الموقع؛ طلب فارغ إلى المساعد يُفحص فيه الموقع ثم الرمز، ويُرفض قبل أي نموذج (bad_size) إن كانا صحيحين
+          const r = await fetch(`${base}/v1/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': code.value.trim() }, body: '{}' });
+          const e = (await r.json().catch(() => ({}))).error;
+          const [cls, key] = e === 'bad_access_code' ? ['alert-err', 'testBadCode'] : e === 'origin_not_allowed' ? ['alert-err', 'testOrigin'] : e === 'bad_size' ? ['alert-ok', 'testOk'] : ['alert-warn', 'testBad'];
+          status.append(h('div', { class: `alert ${cls} small` }, A(key), ' ', h('span', { class: 'muted' }, A('testHint'))));
         } catch { status.append(h('div', { class: 'alert alert-err small' }, A('testFail'))); }
       } }, A('test')),
       h('button', { class: 'btn btn-ghost', onclick: () => { saveSettings({ proxyUrl: '', accessCode: '', consent: false }); rerender(); } }, A('clearConn')),
