@@ -669,7 +669,8 @@ export async function askAssistant(projectId, runId, { question, provider, lang 
   try {
     r = await runAssistant({ project: p, run, followUps: p.followUps, question, history: turns, provider, lang });
   } catch (e) { err = e; }
-  if (!err || !NO_SPEND.has(err.code)) {
+  // بيان الجاهزية يكتبه التطبيق بلا طلب للنموذج (attempts = 0) فلا يُحتسب
+  if (err ? !NO_SPEND.has(err.code) : r.attempts > 0) {
     const fresh = await getProject(projectId);
     fresh.assistant = { ...(fresh.assistant || {}), used: (fresh.assistant?.used || 0) + 1, lastAt: at };
     await updateProject(fresh);
@@ -679,7 +680,7 @@ export async function askAssistant(projectId, runId, { question, provider, lang 
     role: 'assistant', at, ok: r.ok, demo: !!demo, scope: r.scope || null, neededCheck: r.neededCheck || null,
     answer: r.ok ? r.answer : null, findingKeys: r.ok ? r.findingKeys : [], quotes: r.ok ? r.quotes : [],
     reasons: r.ok ? [] : r.reasons, shown: r.shown, total: r.total, filtered: r.filtered, attempts: r.attempts,
-    model: r.model, promptVersion: r.promptVersion, usage: r.usage,
+    model: r.model, promptVersion: r.promptVersion, usage: r.usage, local: !!r.local,
   };
   const local = { ...run, assistant: { turns: [...turns, { role: 'user', at, text: String(question).trim() }, answer] } };
   await persistSection(runId, local, { isOwn: () => false, checkId: 'assistant', key: 'assistant' });

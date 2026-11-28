@@ -74,7 +74,8 @@ function compactFinding(f, alias, lang, followUps) {
 }
 
 function checksTable(run, lang) {
-  const rows = (run.checks || []).map((c) => ({ id: c.id, name: L(c.name, lang), status: c.status, ...(c.scope ? { scope: cut(L(c.scope, lang), 500) } : {}), ...(c.reason ? { reason: cut(L(c.reason, lang), 300) } : {}) }));
+  const rows = (run.checks || []).map((c) => ({ id: c.id, name: L(c.name, lang), status: c.status, ...(c.scope ? { scope: cut(L(c.scope, lang), 220) } : {}), ...(c.reason ? { reason: cut(L(c.reason, lang), 160) } : {}) }));
+  // الجدول يُرسل كاملًا دائمًا، فطول نصوصه يُقتطع من مساحة الملاحظات: على ANDV ظلت 17 من 96 بعد تصغير الملاحظات وحدها
   const have = new Set(rows.map((r) => r.id));
   const path = run.options?.path;
   // الفحوص التي لم تُشغَّل تُذكر صراحةً، فلا يدّعي المساعد تغطية لم تحدث
@@ -261,6 +262,9 @@ export async function runAssistant({ project, run, followUps = {}, question, his
   if (q.length > MAX_QUESTION) throw Object.assign(new Error('question_too_long'), { code: 'question_too_long' });
   // لغة الرد = لغة الواجهة التي يقرأ بها المستخدم إن مُرِّرت؛ وإلا لغة السؤال
   const aLang = lang === 'ar' || lang === 'en' ? lang : answerLang(q, project.reportLang || 'ar');
+  // سؤال الجاهزية يجيب عنه التطبيق من جدول الفحوص بلا نموذج ولا تكلفة: على ANDV رفض التحقق ردَّي النموذج
+  // مرتين لأنه كتب كلمة «ready» ولو في نفي. بيان ثابت من البيانات أصدق من صياغة تحتاج تحققًا.
+  if (READINESS_Q_RE.test(q)) return { ...readinessAnswer({ run, followUps, lang: aLang }), attempts: 0, lang: aLang };
   const pk = buildAssistantPacket({ project, run, followUps, question: q, history, lang: aLang, maxChars });
   let attempts = 0; let retryReasons = null; let last = null; let meta = {};
   while (attempts < maxAttempts) {
@@ -277,6 +281,30 @@ export async function runAssistant({ project, run, followUps = {}, question, his
     last = v; retryReasons = v.reasons;
   }
   return { ok: false, reasons: last?.reasons || ['unknown'], ...meta, attempts, shown: pk.shown, total: pk.total, filtered: pk.filtered, chars: pk.chars, lang: aLang };
+}
+
+/** أسئلة الجاهزية واحتمال القبول. يجيب عنها التطبيق لا النموذج. */
+export const READINESS_Q_RE = /(?<![A-Za-z])(?:ready|readiness)(?![A-Za-z])|جاهز|publishable|قابل(?:ة)? للنشر|(?:chances?|likelihood|probability) of (?:being )?accept|احتمال(?:ية)? (?:ال)?قبول|فرص(?:ة)? (?:ال)?قبول|will (?:it|this|the (?:paper|manuscript)) (?:be|get) accepted|هل (?:سـ|ست)?تُ?قبل/i;
+
+const CS_NAMES = { ar: { done: 'اكتمل', partial: 'اكتمل جزئيًا', failed: 'تعذر', skipped: 'لم يُشغّل', not_run: 'لم يُشغَّل بعد' }, en: { done: 'done', partial: 'partially done', failed: 'failed', skipped: 'skipped', not_run: 'not run yet' } };
+
+/** بيان الجاهزية من البيانات وحدها: حالة كل فحص، والفحوص غير المكتملة بأسمائها، والملاحظات المفتوحة. */
+export function readinessAnswer({ run, followUps = {}, lang = 'ar' }) {
+  const ar = lang !== 'en';
+  const checks = checksTable(run, ar ? 'ar' : 'en');
+  const counts = countsOf(run.findings || [], checks, followUps);
+  const cs = CS_NAMES[ar ? 'ar' : 'en'];
+  const sep = ar ? '، ' : ', ';
+  const byStatus = ['done', 'partial', 'failed', 'skipped', 'not_run'].filter((k) => counts.checksByStatus[k]).map((k) => `${cs[k]}: ${counts.checksByStatus[k]}`).join(sep);
+  const open = checks.filter((c) => c.status !== 'done');
+  const p = counts.byPriority;
+  const prio = ['high', 'medium', 'low'].filter((k) => p[k]).map((k) => `${L(PRIORITY[k], ar ? 'ar' : 'en')}: ${p[k]}`).join(sep);
+  const lines = [
+    ar ? `الفحوص في هذا التشغيل — ${byStatus}.` : `Checks in this run — ${byStatus}.`,
+    ...(open.length ? [ar ? 'ما لم يكتمل:' : 'Not completed:', ...open.slice(0, 12).map((c) => `- ${c.name} (${cs[c.status] || c.status})`), ...(open.length > 12 ? [ar ? `- و${open.length - 12} غيرها في جدول «الفحوص ونطاقها».` : `- and ${open.length - 12} more in the “Checks and scope” table.`] : [])] : []),
+    ar ? `الملاحظات التي ما زالت تحتاج إجراءً: ${counts.actionable} من ${counts.findings}${prio ? ` (${prio})` : ''}.` : `Findings still needing action: ${counts.actionable} of ${counts.findings}${prio ? ` (${prio})` : ''}.`,
+  ];
+  return { ok: true, local: true, scope: 'readiness', neededCheck: null, answer: lines.join('\n'), findingKeys: [], quotes: [], model: 'app-rules', promptVersion: null, usage: null, shown: run.findings?.length || 0, total: run.findings?.length || 0, filtered: false };
 }
 
 // ================= المزودون =================

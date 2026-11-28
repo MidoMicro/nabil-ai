@@ -27,6 +27,7 @@ const S = {
     failed: 'لم يُعرض الرد لأنه لم يمر التحقق البرمجي بعد محاولتين.', failedWhy: 'السبب',
     failedHint: 'هذا لا يعني شيئًا عن المخطوطة. أعد صياغة السؤال أو اسأل عن ملاحظة بعينها.',
     meta: 'النموذج: {m} — إصدار التعليمات: {v}',
+    localMeta: 'كتب التطبيق هذا الرد من جدول الفحوص مباشرةً، بلا ذكاء اصطناعي، ولم يُحتسب من رسائلك.',
     empty: 'اكتب سؤالًا أولًا.', tooLong: 'السؤال طويل؛ الحد {n} حرف.',
     confirmTitle: 'ما الذي سيُرسل مع كل سؤال؟',
     cFindings: 'الملاحظات الموثقة في هذا التشغيل ({s} من {t})، بعناوينها وحالاتها ومقتطفاتها القصيرة من المخطوطة',
@@ -60,6 +61,7 @@ const S = {
     failed: 'The reply was not shown because it failed the automatic verification after two attempts.', failedWhy: 'Reason',
     failedHint: 'This says nothing about the manuscript. Rephrase, or ask about a specific finding.',
     meta: 'Model: {m} — prompt version: {v}',
+    localMeta: 'The app wrote this reply straight from the checks table, without AI, and it did not count against your messages.',
     empty: 'Type a question first.', tooLong: 'Question too long; the limit is {n} characters.',
     confirmTitle: 'What is sent with each question?',
     cFindings: 'The verified findings of this run ({s} of {t}), with titles, statuses and short manuscript excerpts',
@@ -123,8 +125,8 @@ function answerBody(text, keyByAlias, openFinding) {
 
 function turnView(t, keyByAlias, openFinding) {
   if (t.role === 'user') return h('div', { class: 'msg msg-user' }, h('div', { class: 'msg-who' }, C('you')), h('div', { dir: 'auto' }, t.text));
-  const based = t.total != null && h('div', { class: 'muted small' }, t.filtered ? C('basedSome', { s: t.shown, t: t.total }) : C('basedAll', { t: t.total }));
-  const meta = h('div', { class: 'muted small' }, `${fmtDate(t.at)} — ${C('meta', { m: t.model || '—', v: t.promptVersion || '—' })}`);
+  const based = t.total != null && !t.local && h('div', { class: 'muted small' }, t.filtered ? C('basedSome', { s: t.shown, t: t.total }) : C('basedAll', { t: t.total }));
+  const meta = h('div', { class: 'muted small' }, `${fmtDate(t.at)} — ${t.local ? C('localMeta') : C('meta', { m: t.model || '—', v: t.promptVersion || '—' })}`);
   if (!t.ok) {
     return h('div', { class: 'msg msg-bot msg-failed' }, h('div', { class: 'msg-who' }, C('bot')),
       h('div', { class: 'alert alert-warn small' }, h('strong', {}, C('failed')),
