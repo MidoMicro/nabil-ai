@@ -159,3 +159,21 @@ describe('ادعاءات الغياب عند تعدد الدفعات', () => {
     expect(new Set(seen.map((x) => x[1]))).toEqual(new Set([seen.length]));
   });
 });
+
+describe('استثناء ادعاء الاستشهاد الناقص من حجب الغياب', () => {
+  it('citation_needed تمر عند تعدد الدفعات، وmethods_gap تُحجب', async () => {
+    const { verifyContextual, buildPacket, claimsAbsence } = await import('../src/ai/contextual.js');
+    expect(claimsAbsence('The statement on the 42-day monitoring window has no citation marker.')).toBe(false);
+    const map = { fileName: 'm.docx', version: 1, units: {
+      P1: { id: 'P1', kind: 'para', section: 'body', text: 'The incubation period may extend to six weeks, and contacts are monitored for 42 days.', label: { ar: 'أ', en: 'A' } },
+    } };
+    const pk = buildPacket(map);
+    const base = { status: 'needs_verification', priority: 'medium', title: 'Uncited claim about the monitoring window',
+      fact: 'The statement on the extended incubation period and the 42-day monitoring window has no citation marker.',
+      assessment: 'A reader would expect a source.', action: 'Add a citation.',
+      evidence: [{ id: 'P1', quote: 'contacts are monitored for 42 days' }] };
+    expect(verifyContextual({ findings: [{ ...base, category: 'citation_needed' }] }, map, pk, { lang: 'en', parts: 3 }).findings).toHaveLength(1);
+    const gap = verifyContextual({ findings: [{ ...base, category: 'methods_gap', fact: 'The manuscript does not mention the databases searched.' }] }, map, pk, { lang: 'en', parts: 3 });
+    expect(gap.rejected[0].reasons).toContain('absence_claim_in_part');
+  });
+});

@@ -159,7 +159,7 @@ export function locateNumber(num, packetUnits, map) {
  * غير موجود، والنص موجود في المخطوطة لكنه كان في دفعة أخرى.
  * القاعدة: تُحجب ادعاءات الغياب عند تعدد الدفعات، ويُعلن ذلك في نطاق الفحص.
  */
-const ABSENCE_RE = /\b(is|are|was|were)\s+(missing|absent|empty)\b|\bno\s+(\w+[\s-]+){0,3}(text|content|section|paragraph|statement|description|mention|citation|data|information|details?)\b|\bdoes not (mention|contain|include|report|state|describe|provide|give)\b|\bnot (present|provided|reported|stated|given|found|described|included)\b|\bcannot be (checked|verified|assessed)\b|\b(lacks|omits)\b|غير موجود|لا يوجد|لا توجد|لا يذكر|لا تذكر|لم يُذكر|لم يذكر|لم تُذكر|غائب|غائبة|فارغ|ناقص|ناقصة|لا يتضمن|لا يحتوي|تعذر فحص/i;
+const ABSENCE_RE = /\b(is|are|was|were)\s+(missing|absent|empty)\b|\bno\s+(\w+[\s-]+){0,3}(text|content|section|paragraph|statement|description|data|information|details?)\b|\bdoes not (mention|contain|include|report|state|describe|provide|give)\b|\bnot (present|provided|reported|stated|given|found|described|included)\b|\bcannot be (checked|verified|assessed)\b|\b(lacks|omits)\b|غير موجود|لا يوجد|لا توجد|لا يذكر|لا تذكر|لم يُذكر|لم يذكر|لم تُذكر|غائب|غائبة|فارغ|ناقص|ناقصة|لا يتضمن|لا يحتوي|تعذر فحص/i;
 
 export function claimsAbsence(text) {
   return ABSENCE_RE.test(String(text || ''));
@@ -247,8 +247,10 @@ export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [],
     if (!title) reasons.push('no_title');
     const fact = str(it?.fact); const assessment = str(it?.assessment); const action = str(it?.action); const authorData = str(it?.authorData, 600);
     if (!fact) reasons.push('no_fact');
-    // ادعاء غياب لا يصح إلا إذا رأى النموذج المخطوطة كلها في طلب واحد
-    if (parts > 1 && (claimsAbsence(fact) || claimsAbsence(title))) reasons.push('absence_claim_in_part');
+    // ادعاء غياب لا يصح إلا إذا رأى النموذج المخطوطة كلها في طلب واحد.
+    // يُستثنى citation_needed: غياب علامة الاستشهاد يُرى في الجملة المقتبسة نفسها،
+    // فلا شأن له بما في الدفعات الأخرى. حجبه في 0.11.2 أضاع ملاحظة صحيحة على ANDV.
+    if (parts > 1 && cat !== 'citation_needed' && (claimsAbsence(fact) || claimsAbsence(title))) reasons.push('absence_claim_in_part');
     const status = ALLOWED_STATUS.has(it?.status) ? it.status : null;
     if (!status) reasons.push('bad_status');
     const priority = ALLOWED_PRIORITY.has(it?.priority) ? it.priority : 'medium';
