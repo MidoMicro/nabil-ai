@@ -9,10 +9,11 @@ import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
 import { academicView, settingsView } from './ui/academic-view.js';
 import { contextualCard, translateBanner } from './ui/contextual-view.js';
 import { citationMatchCard } from './ui/citation-match-view.js';
+import { numbersCard } from './ui/numbers-view.js';
 import { referenceCheckCard } from './ui/reference-check-view.js';
 import { compareView } from './ui/compare-view.js';
 
-const APP_VERSION = '0.12.0';
+const APP_VERSION = '0.13.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -460,6 +461,7 @@ function resultsView(p, run) {
       run.notes?.length > 0 && h('div', { class: 'alert alert-info' }, run.notes.map((n) => h('div', { class: 'small' }, tx(n)))),
     ),
     contextualCard(p, run, route),
+    numbersCard(p, run, route),
     citationMatchCard(p, run, route),
     referenceCheckCard(p, run, route),
     compareView(p, run, route, (r) => { ui.runId = r.id; }),

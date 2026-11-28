@@ -232,7 +232,7 @@ const str = (x, max = 1200) => (typeof x === 'string' ? x.trim().slice(0, max) :
  * @param packet الحزمة المرسلة فعلًا
  * @returns {{ findings, rejected: {title, reasons}[] }}
  */
-export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [], parts = 1 } = {}) {
+export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [], parts = 1, keyPrefix = 'review:ctx', only = null, forbidAbsence = false } = {}) {
   const sent = new Set(packet.units.map((u) => u.id));
   const items = Array.isArray(raw?.findings) ? raw.findings.slice(0, 40) : [];
   const findings = [];
@@ -242,15 +242,15 @@ export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [],
   for (const it of items) {
     const reasons = [];
     const title = str(it?.title, 200);
-    const cat = CTX_CATEGORIES[it?.category] ? it.category : null;
-    if (!cat) reasons.push('bad_category');
+    const cat = CTX_CATEGORIES[it?.category] && (!only || only.includes(it.category)) ? it.category : null;
+    if (!cat) reasons.push(CTX_CATEGORIES[it?.category] ? 'category_not_in_scope' : 'bad_category');
     if (!title) reasons.push('no_title');
     const fact = str(it?.fact); const assessment = str(it?.assessment); const action = str(it?.action); const authorData = str(it?.authorData, 600);
     if (!fact) reasons.push('no_fact');
     // ادعاء غياب لا يصح إلا إذا رأى النموذج المخطوطة كلها في طلب واحد.
     // يُستثنى citation_needed: غياب علامة الاستشهاد يُرى في الجملة المقتبسة نفسها،
     // فلا شأن له بما في الدفعات الأخرى. حجبه في 0.11.2 أضاع ملاحظة صحيحة على ANDV.
-    if (parts > 1 && cat !== 'citation_needed' && (claimsAbsence(fact) || claimsAbsence(title))) reasons.push('absence_claim_in_part');
+    if ((parts > 1 || forbidAbsence) && cat !== 'citation_needed' && (claimsAbsence(fact) || claimsAbsence(title))) reasons.push('absence_claim_in_part');
     const status = ALLOWED_STATUS.has(it?.status) ? it.status : null;
     if (!status) reasons.push('bad_status');
     const priority = ALLOWED_PRIORITY.has(it?.priority) ? it.priority : 'medium';
@@ -294,7 +294,7 @@ export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [],
     const dupOf = existing.find((f) => f.method !== 'contextual' && f.evidence.length && f.evidence.every((e) => units.includes(e.unitId))
       && ((cat === 'consistency' && /^review:ratio/.test(f.key)) || (cat === 'causal' && /^review:causal/.test(f.key))));
     if (dupOf) reasons.push(`duplicate_of:${dupOf.id}`);
-    const key = `review:ctx:${cat}:${units.join('+')}`;
+    const key = `${keyPrefix}:${cat}:${units.join('+')}`;
     if (seen.has(key)) reasons.push('duplicate');
 
     if (reasons.length) { rejected.push({ title: title || '—', category: cat, reasons: [...new Set(reasons)] }); continue; }
@@ -360,14 +360,75 @@ export function knownFindings(existing) {
     .map((f) => ({ title: String(f.title?.en || f.title?.ar || f.title || '').slice(0, 200), units: f.evidence.filter((e) => e.role === 'manuscript').map((e) => e.unitId).slice(0, 6) }));
 }
 
+// ================= تمريرة الأرقام =================
+// التقسيم إلى دفعات حلّ التغطية لكنه خلق قيدًا: رقمان متعارضان في جزأين مختلفين
+// لا تراهما دفعة واحدة (ظهر على ANDV: تجمّع Epuyén، 64% مقابل 21/33).
+// الحل: طلب واحد يحمل الجمل والخلايا الحاملة لأرقام وحدها من المخطوطة كلها.
+
+/** رقم يستحق المقارنة: نسبة، كسر، عدد عينة، قيمة p، فاصل ثقة، أو رقم بعلامة عشرية. */
+const DATA_NUM_RE = /\d+(?:[.,]\d+)?\s*%|\b\d+\s*\/\s*\d+\b|\b[np]\s*[=<>≤≥]\s*\d|\bCI\b|\b\d+\.\d+\b|\b\d{2,}\b/i;
+/** علامة استشهاد رقمية فقط: [12] أو [3–5] — لا تُحسب رقمًا للبيانات. */
+const CITE_ONLY_RE = /\[\s*\d+(?:\s*[,–—-]\s*\d+)*\s*\]/g;
+
+export function hasDataNumber(text) {
+  return DATA_NUM_RE.test(String(text || '').replace(CITE_ONLY_RE, ' '));
+}
+
+/**
+ * حزمة واحدة بكل المواضع الحاملة لأرقام بيانات من المخطوطة كلها.
+ * عند تجاوز الحد تُقتطع المواضع الأقل كثافة رقمية، ويُسجَّل ذلك في التغطية.
+ */
+export function buildNumbersPacket(map, { maxChars = MAX_PACKET_CHARS } = {}) {
+  const all = Object.values(map.units).filter((u) => u.text && u.text.trim());
+  const candidates = all.filter((u) => !EXCLUDED.has(u.section) && hasDataNumber(u.text));
+  const size = (u) => u.text.length + u.id.length + 20;
+  const order = new Map(all.map((u, i) => [u.id, i]));
+  // الأولوية لما يحمل أرقامًا أكثر، ثم للترتيب في المستند
+  const ranked = [...candidates].sort((a, b) => {
+    const d = (b.text.match(/\d/g) || []).length - (a.text.match(/\d/g) || []).length;
+    return d || order.get(a.id) - order.get(b.id);
+  });
+  const chosen = []; let chars = 0; const omitted = [];
+  for (const u of ranked) {
+    if (chars + size(u) > maxChars) { omitted.push(u.id); continue; }
+    chosen.push(u); chars += size(u);
+  }
+  chosen.sort((a, b) => order.get(a.id) - order.get(b.id));
+  const units = chosen.map((u) => ({ id: u.id, section: u.section, kind: u.kind, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) }));
+  return {
+    units, chars,
+    coverage: {
+      total: all.length, withNumbers: candidates.length, sent: units.length,
+      omitted, truncated: omitted.length > 0,
+      sentSections: [...new Set(chosen.map((u) => u.section))],
+      tables: [...new Set(chosen.filter((u) => u.table).map((u) => u.table))],
+    },
+  };
+}
+
+/** تمريرة الأرقام: طلب واحد، فئة «اتساق الأرقام» وحدها، وممنوع ادعاء الغياب. */
+export async function runNumbersPass({ map, provider, articleType, lang = 'ar', existing = [], maxAttempts = 2, maxChars }) {
+  const packet = buildNumbersPacket(map, { maxChars });
+  if (!packet.units.length) return { packet, findings: [], rejected: [], model: null, promptVersion: null };
+  let out; let err; let attempts = 0;
+  while (attempts < maxAttempts) {
+    attempts++;
+    try { out = await provider({ units: packet.units, articleType, lang, scope: 'numbers', part: 1, parts: 1, known: knownFindings(existing) }); break; }
+    catch (e) { err = e; if (e.code !== 'model_output_invalid') throw e; }
+  }
+  if (!out) throw err;
+  const r = verifyContextual(out, map, packet, { lang, existing, keyPrefix: 'review:num', only: ['consistency'], forbidAbsence: true });
+  return { packet, findings: r.findings, rejected: r.rejected, model: out.model, promptVersion: out.promptVersion, usage: out.usage, attempts };
+}
+
 export function proxyContextProvider({ url, accessCode }) {
-  return async ({ units, articleType, lang, part = 1, parts = 1, known = [] }) => {
+  return async ({ units, articleType, lang, part = 1, parts = 1, scope = null, known = [] }) => {
     let res;
     try {
       res = await fetch(`${url.replace(/\/+$/, '')}/v1/contextual-review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode },
-        body: JSON.stringify({ units: units.map((u) => ({ id: u.id, section: u.section, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) })), articleType, lang, part, parts, known }),
+        body: JSON.stringify({ units: units.map((u) => ({ id: u.id, section: u.section, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) })), articleType, lang, part, parts, scope, known }),
       });
     } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
     const data = await res.json().catch(() => ({}));

@@ -7,7 +7,7 @@ import { buildPlan } from '../editor/plan.js';
 import { prepareManuscript } from '../editor/prepare.js';
 import { changesLogBuffer } from '../report/changes-log.js';
 import { readDocx } from '../readers/docx.js';
-import { buildPackets, runContextual, sectionNames, translateFindings } from '../ai/contextual.js';
+import { buildPackets, buildNumbersPacket, runContextual, runNumbersPass, sectionNames, translateFindings } from '../ai/contextual.js';
 import { buildCitationPairs } from '../engine/checks/citation-match.js';
 import { buildCiteMatchPackets, runCitationMatch } from '../ai/citation-match.js';
 import { readReferenceData } from '../engine/checks/reference-data.js';
@@ -306,6 +306,60 @@ export async function runContextualFor(projectId, runId, { provider, lang, demo,
     throw e;
   }
   return persistSection(runId, run, { isOwn: isCtx, checkId: 'contextual', key: 'contextual', setModel: !demo });
+}
+
+
+/** ملخص ما سيُرسل في تمريرة الأرقام (لا يرسل شيئًا). */
+export async function numbersPreview(projectId, runId) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  const map = await manuscriptMapFor(p, run);
+  const pk = buildNumbersPacket(map);
+  return { units: pk.units.length, withNumbers: pk.coverage.withNumbers, chars: pk.chars, truncated: pk.coverage.truncated, fileName: map.fileName, version: map.version };
+}
+
+/**
+ * تمريرة الأرقام: طلب واحد يحمل الجمل الحاملة لأرقام من المخطوطة كلها، لفحص
+ * الاتساق العددي الذي لا تراه دفعة واحدة في التحليل السياقي المقسّم.
+ */
+export async function runNumbersFor(projectId, runId, { provider, lang, demo }) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  const map = await manuscriptMapFor(p, run);
+  const isNum = (f) => String(f.key).startsWith('review:num:');
+  const base = run.findings.filter((f) => !isNum(f));
+  const checks = run.checks.filter((c) => c.id !== 'numbers');
+  const name = { ar: 'اتساق الأرقام عبر المخطوطة', en: 'Numeric consistency across the manuscript' };
+  const startedAt = new Date().toISOString();
+  try {
+    const r = await runNumbersPass({ map, provider, articleType: p.articleType, lang, existing: base });
+    const { verified, rejected: badEv } = verifyAll(r.findings, { manuscript: map });
+    const cov = r.packet.coverage;
+    const scope = {
+      ar: `أُرسل ${cov.sent} من ${cov.withNumbers} موضعًا يحمل أرقامًا (من ${cov.total} موضعًا في الإصدار ${map.version}، ${r.packet.chars} حرفًا) في طلب واحد. الأقسام: ${sectionNames(cov.sentSections, 'ar') || '—'}. الغرض مقارنة القيم المتباعدة في المخطوطة؛ لا يُجرى هنا حكم على نقص أو غياب، ولا تُفحص المواضع الخالية من الأرقام.${cov.truncated ? ` لم يُرسل: ${cov.omitted.length} موضعًا لضيق الحجم.` : ''}`,
+      en: `Sent ${cov.sent} of ${cov.withNumbers} number-bearing locations (out of ${cov.total} in version ${map.version}, ${r.packet.chars} chars) in a single request. Sections: ${sectionNames(cov.sentSections, 'en') || '—'}. The purpose is to compare values that sit far apart; no judgement is made here about missing content, and locations without numbers are not checked.${cov.truncated ? ` Not sent: ${cov.omitted.length} location(s), size limit.` : ''}`,
+    };
+    checks.push({ id: 'numbers', name, status: cov.truncated ? 'partial' : 'done', scope,
+      reason: demo ? { ar: 'معاينة تجريبية: قاعدة محلية واحدة، بدون ذكاء اصطناعي.', en: 'Demo preview: a single local rule, no AI.' }
+        : (cov.truncated ? { ar: 'بعض المواضع الحاملة لأرقام لم تُرسل؛ غياب ملاحظة فيها لا يعني اتساقها.', en: 'Some number-bearing locations were not sent; no finding there does not mean they agree.' } : null) });
+    run.findings = [...base, ...verified];
+    run.checks = checks;
+    run.numbers = {
+      at: startedAt, demo: !!demo, model: r.model, promptVersion: r.promptVersion, usage: r.usage,
+      fileName: map.fileName, version: map.version, coverage: cov, chars: r.packet.chars, accepted: verified.length,
+      rejected: [...r.rejected, ...badEv.map((x) => ({ title: x.finding.title?.en || '—', reasons: x.problems }))],
+    };
+    run.contexts = run.contexts || {};
+    for (const f of verified) for (const e of f.evidence) run.contexts[`manuscript:${e.unitId}`] = map.units[e.unitId].text;
+    if (!demo) run.model = r.model;
+  } catch (e) {
+    checks.push({ id: 'numbers', name, status: 'failed', reason: { ar: `تعذرت تمريرة الأرقام (${e.code || e.message}). هذا لا يعني أن الأرقام متسقة.`, en: `Numbers pass failed (${e.code || e.message}). This does not mean the numbers agree.` } });
+    run.checks = checks; run.findings = base;
+    run.numbers = { at: startedAt, demo: !!demo, failed: e.code || e.message };
+    await persistSection(runId, run, { isOwn: isNum, checkId: 'numbers', key: 'numbers', setModel: !demo });
+    throw e;
+  }
+  return persistSection(runId, run, { isOwn: isNum, checkId: 'numbers', key: 'numbers', setModel: !demo });
 }
 
 /** ترجمة ملاحظات التحليل السياقي للغة أخرى عند الطلب، وحفظها مع التشغيل (تُدفع مرة واحدة). */

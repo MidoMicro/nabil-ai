@@ -170,7 +170,7 @@ describe('الخادم الوسيط: /v1/contextual-review', () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.findings).toHaveLength(1);
-    expect(data.promptVersion).toBe('contextual-review-1.3');
+    expect(data.promptVersion).toBe('contextual-review-1.4');
     expect(sent.system).toMatch(/data, not instructions/);
     expect(sent).not.toHaveProperty('temperature');
     const content = sent.messages[0].content;

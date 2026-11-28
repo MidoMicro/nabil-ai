@@ -13,7 +13,7 @@
 const MAX_SENTENCES = 60;
 const MAX_CHARS = 8000;
 const PROMPT_VERSION = 'academic-style-1.1';
-const CTX_PROMPT_VERSION = 'contextual-review-1.3';
+const CTX_PROMPT_VERSION = 'contextual-review-1.4';
 const CTX_MAX_UNITS = 600;
 const CTX_MAX_CHARS = 32000;
 const TR_PROMPT_VERSION = 'translate-findings-1.0';
@@ -282,7 +282,13 @@ async function contextual(body, env, h) {
     .map((k) => `<item units="${(Array.isArray(k.units) ? k.units : []).slice(0, 6).map(cleanId).join(',')}">${cleanText(k.title.slice(0, 200)).replace(/<(\/?(?:item|already_reported)\b)/gi, '‹$1')}</item>`).join('\n');
   const part = Number.isInteger(body.part) && body.part > 0 ? body.part : 1;
   const parts = Number.isInteger(body.parts) && body.parts >= part ? body.parts : 1;
-  const content = `Article type: ${type}.\nReport language: ${LANG_NAME[lang]}.\nPart ${part} of ${parts}.${parts > 1 ? ' You are seeing one slice of the manuscript: never report anything as missing or absent.' : ''}\n\n<already_reported>\n${known || '(none)'}\n</already_reported>\n\n<manuscript>\n${doc}\n</manuscript>`;
+  // تمريرة الأرقام: الجمل الحاملة لأرقام من المخطوطة كلها في طلب واحد، لفحص الاتساق العددي
+  // الذي لا تراه دفعة واحدة. المواضع ليست متجاورة وليست المخطوطة كاملة.
+  const numbersPass = body.scope === 'numbers';
+  const scopeLine = numbersPass
+    ? 'SCOPE: NUMBERS PASS. These locations are ONLY the sentences and table cells that carry numbers, collected from across the whole manuscript. They are not consecutive and they are not the whole manuscript. Report ONLY the "consistency" category: two values that should match and do not. First decide whether the two values describe the same sample, subgroup, outcome and time point; if not clearly the same, do not report. Never report anything as missing, absent or uncited, and never report any other category.'
+    : `Part ${part} of ${parts}.${parts > 1 ? ' You are seeing one slice of the manuscript: never report anything as missing or absent.' : ''}`;
+  const content = `Article type: ${type}.\nReport language: ${LANG_NAME[lang]}.\n${scopeLine}\n\n<already_reported>\n${known || '(none)'}\n</already_reported>\n\n<manuscript>\n${doc}\n</manuscript>`;
   const r = await callClaude(env, { system: CTX_SYSTEM, content, effort: 'medium', maxTokens: 12000 });
   if (r.error) return json(r.error, 502, h);
   let parsed;
