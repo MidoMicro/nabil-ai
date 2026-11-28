@@ -16,6 +16,7 @@ import { runReferenceCheck, CROSSREF_SOURCE } from '../net/crossref.js';
 import { verifyAll } from '../engine/verify.js';
 import { runCompare, COMPARE_VERSION } from '../engine/compare.js';
 import { runReplyDrafts } from '../ai/replies.js';
+import { runAssistant, ASSISTANT_CAP } from '../ai/assistant.js';
 import { readAny } from '../engine/run.js';
 import { ENGINE_VERSION, RULES_VERSION } from '../engine/model.js';
 
@@ -625,4 +626,42 @@ export async function runReferenceCheckFor(projectId, runId, { onProgress = null
     throw e;
   }
   return persistSection(runId, run, { isOwn: (f) => String(f.key).startsWith('review:ref_doi_') || String(f.key).startsWith('review:ref_data_'), checkId: 'reference_data', key: 'referenceCheck' });
+}
+
+// ===================== المساعد المربوط بنتائج التشغيل (claude/08) =====================
+// المحادثة قراءة فقط: لا تغيّر ملاحظة ولا ملفًا. تُحفظ مع التشغيل وتُحذف مع المشروع.
+// السقف لكل مشروع ويُفحص قبل أي طلب، فبلوغه يوقف الإرسال بلا أي اتصال بالخادم.
+
+const NO_SPEND = new Set(['network', 'bad_access_code', 'origin_not_allowed', 'not_configured', 'empty_question', 'question_too_long']);
+
+export function assistantUsage(p) {
+  const used = p?.assistant?.used || 0;
+  return { used, cap: ASSISTANT_CAP, left: Math.max(0, ASSISTANT_CAP - used) };
+}
+
+export async function askAssistant(projectId, runId, { question, provider, lang = null, demo = false }) {
+  const p = await getProject(projectId);
+  if (assistantUsage(p).left <= 0) throw Object.assign(new Error('cap_reached'), { code: 'cap_reached' });
+  const run = await db.get('runs', runId);
+  const turns = run.assistant?.turns || [];
+  const at = new Date().toISOString();
+  let r; let err = null;
+  try {
+    r = await runAssistant({ project: p, run, followUps: p.followUps, question, history: turns, provider, lang });
+  } catch (e) { err = e; }
+  if (!err || !NO_SPEND.has(err.code)) {
+    const fresh = await getProject(projectId);
+    fresh.assistant = { ...(fresh.assistant || {}), used: (fresh.assistant?.used || 0) + 1, lastAt: at };
+    await updateProject(fresh);
+  }
+  if (err) throw err;
+  const answer = {
+    role: 'assistant', at, ok: r.ok, demo: !!demo, scope: r.scope || null, neededCheck: r.neededCheck || null,
+    answer: r.ok ? r.answer : null, findingKeys: r.ok ? r.findingKeys : [], quotes: r.ok ? r.quotes : [],
+    reasons: r.ok ? [] : r.reasons, shown: r.shown, total: r.total, filtered: r.filtered, attempts: r.attempts,
+    model: r.model, promptVersion: r.promptVersion, usage: r.usage,
+  };
+  const local = { ...run, assistant: { turns: [...turns, { role: 'user', at, text: String(question).trim() }, answer] } };
+  await persistSection(runId, local, { isOwn: () => false, checkId: 'assistant', key: 'assistant' });
+  return answer;
 }

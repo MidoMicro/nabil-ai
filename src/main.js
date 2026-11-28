@@ -14,8 +14,9 @@ import { citationMatchCard } from './ui/citation-match-view.js';
 import { numbersCard } from './ui/numbers-view.js';
 import { referenceCheckCard } from './ui/reference-check-view.js';
 import { compareView } from './ui/compare-view.js';
+import { assistantCard } from './ui/assistant-view.js';
 
-const APP_VERSION = '0.17.0';
+const APP_VERSION = '0.19.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -481,6 +482,7 @@ function resultsView(p, run) {
         h('div', { class: 'small' }, t('incompleteNote'))),
       run.notes?.length > 0 && h('div', { class: 'alert alert-info' }, run.notes.map((n) => h('div', { class: 'small' }, tx(n)))),
     ),
+    assistantCard(p, run, route, openFinding),
     contextualCard(p, run, route),
     numbersCard(p, run, route),
     citationMatchCard(p, run, route),
@@ -518,10 +520,21 @@ function findingGroups(p, run, list, fu) {
   ];
 }
 
+const findingDomId = (key) => `fc-${String(key).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+
+/** من المساعد: يفتح الملاحظة المذكورة ويمرّر إليها، بعد إلغاء المرشحات حتى لا تكون مخفية. */
+async function openFinding(key) {
+  ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' };
+  ui.open = key;
+  await route();
+  const el = document.getElementById(findingDomId(key));
+  if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); }
+}
+
 function findingCard(p, run, f, follow) {
   const open = ui.open === f.key;
   const note = p.followUps[f.key]?.note || '';
-  return h('article', { class: `finding ${open ? 'open' : ''}` },
+  return h('article', { class: `finding ${open ? 'open' : ''}`, id: findingDomId(f.key) },
     h('button', { class: 'fhead', 'aria-expanded': open ? 'true' : 'false', onclick: () => { ui.open = open ? null : f.key; route(); } },
       h('span', { class: 'row gap wrap' },
         h('span', { class: `chip st-${f.status}` }, tx(STATUS[f.status])),

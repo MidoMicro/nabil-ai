@@ -28,13 +28,14 @@ describe('صفحة الخصوصية تطابق الكود', () => {
       'reply-drafts': ['مسودات الردود'],
       'translate-findings': ['ترجمة الملاحظات'],
       crossref: ['Crossref'],
+      assistant: ['المساعد (أسئلة عن النتائج)', 'لا المخطوطة كاملة'],
     };
     for (const e of endpoints) {
       expect(mapped[e], `مسار جديد بلا وصف في صفحة الخصوصية: ${e}`).toBeTruthy();
       for (const needle of mapped[e]) expect(privacy).toContain(needle);
     }
     // لا مسار شبكي خارج القائمة المعروفة
-    expect([...endpoints].sort()).toEqual(['academic-style', 'citation-match', 'contextual-review', 'crossref', 'reply-drafts', 'translate-findings']);
+    expect([...endpoints].sort()).toEqual(['academic-style', 'assistant', 'citation-match', 'contextual-review', 'crossref', 'reply-drafts', 'translate-findings']);
   });
 
   it('لا تَعِد بعدم الاحتفاظ أو عدم التدريب', () => {
