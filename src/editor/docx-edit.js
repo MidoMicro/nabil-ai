@@ -13,6 +13,7 @@ const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 const RED = 'C00000';      // جديد أو معدّل
 const GREEN = '1F7A1F';    // محذوف (مع شطب)
 const BLUE = '1F5F8B';     // يحتاج قرار المؤلف
+export const REVIEW_COLORS = { changed: RED, deleted: GREEN, authorDecision: BLUE };
 
 const kids = (n) => { const o = []; for (let c = n?.firstChild; c; c = c.nextSibling) if (c.nodeType === 1) o.push(c); return o; };
 const isW = (n, name) => n && n.localName === name && n.namespaceURI === W;
@@ -180,6 +181,21 @@ class Doc {
     return p;
   }
 
+
+  /**
+   * دليل الألوان في أول نسخة المراجعة. بدونه يفتح المؤلف أو زميله الملف ويرى ألوانًا
+   * بلا معنى معلن، فيخمّن. كل سطر مكتوب بلونه نفسه ليكون الدليل مثالًا على نفسه.
+   */
+  legendAtTop(lines, title) {
+    const first = [...this.index.values()].find((e) => e.kind === 'para')?.node || null;
+    const ref = first;
+    const put = (node) => { if (first) first.parentNode.insertBefore(node, first); else this.body.insertBefore(node, child(this.body, 'sectPr') || null); };
+    put(this.makeParagraph(ref, title, { bold: true }));
+    for (const l of lines) put(this.makeParagraph(ref, l.text, { color: l.color, strike: !!l.strike, bold: true }));
+    put(this.makeParagraph(ref, '', null));
+    return { ok: true };
+  }
+
   insertAfter(unitId, paragraphs, mode) {
     const e = this.index.get(unitId);
     if (!e || e.kind !== 'para') return { ok: false, reason: 'unit_not_found' };
@@ -236,7 +252,7 @@ export async function applyEdits(buf, ops, mode) {
   const doc = new Doc(xml);
   const results = [];
   // الترتيب: الاستبدالات أولًا ثم العلامات ثم الإدراجات (حتى لا تتأثر المواضع)
-  const order = { replace: 0, mark: 1, insertAfter: 2, insertBefore: 3, markBefore: 4 };
+  const order = { replace: 0, mark: 1, insertAfter: 2, insertBefore: 3, markBefore: 4, legend: 5 };
   for (const op of [...ops].sort((a, b) => order[a.type] - order[b.type])) {
     let r;
     try {
@@ -245,6 +261,7 @@ export async function applyEdits(buf, ops, mode) {
       else if (op.type === 'insertBefore') r = doc.insertBefore(op.unitId, op.paragraphs, mode);
       else if (op.type === 'mark') r = mode === 'review' ? doc.mark(op.unitId, op.note) : { ok: true, skipped: true };
       else if (op.type === 'markBefore') r = mode === 'review' ? doc.insertBefore(op.unitId, [{ text: `[${op.note}]`, marker: true, refUnitId: op.refUnitId }], mode) : { ok: true, skipped: true };
+      else if (op.type === 'legend') r = mode === 'review' ? doc.legendAtTop(op.lines, op.title) : { ok: true, skipped: true };
       else r = { ok: false, reason: 'unknown_op' };
     } catch (e) { r = { ok: false, reason: `error: ${e.message}` }; }
     results.push({ id: op.id, type: op.type, ...r });

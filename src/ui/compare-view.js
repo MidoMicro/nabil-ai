@@ -3,6 +3,7 @@ import { h, download, toast } from './dom.js';
 import * as svc from './service.js';
 import { getLang, fmtDate } from './i18n.js';
 import { icon } from './icons.js';
+import { colorLegend } from './color-legend.js';
 import { STATUS } from '../engine/model.js';
 import { getSettings, isConnected, ensureConsent, errorText } from './academic-view.js';
 import { demoReplyProvider, proxyReplyProvider } from '../ai/replies.js';
@@ -193,6 +194,7 @@ function applyBlock(p, run, rerender, drafts) {
       h('button', { class: 'btn btn-primary', disabled: aBusy.on || !accepted, onclick: go }, icon('play', 16), C('applyBtn')),
     ),
     h('p', { class: 'muted small' }, C('applySub')),
+    colorLegend(),
     aBusy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, C('applyBusy'))),
     !accepted && !aBusy.on && h('div', { class: 'small muted' }, C('applyNone')),
     applied && h('div', { class: 'small' },

@@ -6,7 +6,7 @@ const FONT = 'Arial';
 const L = {
   ar: {
     title: 'سجل التغييرات — Nabil AI', base: 'المخطوطة الأصلية', out: 'النسخة الناتجة', date: 'التاريخ',
-    note: 'نسخة المراجعة تلوّن النص الجديد بالأحمر، والمحذوف مشطوبًا بالرمادي، ومواضع قرار المؤلف بالأصفر. هذا تلوين للنص وليس ميزة «تتبّع التغييرات» في Word.',
+    note: 'نسخة المراجعة تلوّن النص الجديد أو المعدّل بالأحمر، والمحذوف بالأخضر مشطوبًا، ومواضع قرار المؤلف بالأزرق، ويتصدّرها دليل ألوان. هذا تلوين للنص وليس ميزة «تتبّع التغييرات» في Word.',
     cols: ['#', 'البند', 'القرار', 'قبل', 'بعد', 'النتيجة'],
     dec: { approved: 'موافقة', rejected: 'رفض', deferred: 'تأجيل', pending: 'لم يُحسم' },
     res: { applied: 'طُبّق', manual: 'معلَّم للمعالجة اليدوية', none: 'لا تغيير', failed: 'تعذر التطبيق' },
@@ -16,7 +16,7 @@ const L = {
   },
   en: {
     title: 'Change log — Nabil AI', base: 'Original manuscript', out: 'Output version', date: 'Date',
-    note: 'The review copy shows new text in red, removed text struck through in gray, and author-decision points in yellow. This is text colouring, not Word’s Track Changes.',
+    note: 'The review copy shows new or changed text in red, removed text struck through in green, and author-decision points in blue, with a colour guide on its first page. This is text colouring, not Word’s Track Changes.',
     cols: ['#', 'Item', 'Decision', 'Before', 'After', 'Result'],
     dec: { approved: 'Approved', rejected: 'Rejected', deferred: 'Deferred', pending: 'Undecided' },
     res: { applied: 'Applied', manual: 'Marked for manual handling', none: 'No change', failed: 'Could not apply' },

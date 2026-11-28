@@ -1,5 +1,6 @@
 // شاشة «خطة التعديل» ونتيجة التجهيز (المرحلة 3).
 import { h, toast, download } from './dom.js';
+import { colorLegend } from './color-legend.js';
 import { getLang, tx, fmtDate } from './i18n.js';
 import { icon } from './icons.js';
 import * as svc from './service.js';
@@ -9,7 +10,7 @@ import { suggestForSentence, academicText, errorText } from './academic-view.js'
 
 const S = {
   ar: {
-    title: 'خطة التعديل', intro: 'راجع كل بند واختر: موافقة، أو رفض، أو تأجيل. لن يُطبَّق أي تعديل دون موافقتك، ولن يُملأ أي نقص بقيمة افتراضية. البنود المؤجلة أو اليدوية تُعلَّم بالأصفر في نسخة المراجعة.',
+    title: 'خطة التعديل', intro: 'راجع كل بند واختر: موافقة، أو رفض، أو تأجيل. لن يُطبَّق أي تعديل دون موافقتك، ولن يُملأ أي نقص بقيمة افتراضية. البنود المؤجلة أو اليدوية تُعلَّم بالأزرق في نسخة المراجعة.',
     basedOn: 'مبنية على فحص {date} — المخطوطة الإصدار {v}', back: 'رجوع إلى النتائج', build: 'إنشاء النسخ المعدّلة',
     building: 'جارٍ تطبيق التعديلات وإنشاء النسخ وإعادة الفحص على جهازك…',
     counts: { pending: 'لم يُحسم', approved: 'موافقة', rejected: 'رفض', deferred: 'تأجيل' },
@@ -29,11 +30,11 @@ const S = {
     verify: 'التحقق من سلامة النسخة', verifyPass: 'كل ما لم تعتمد تغييره بقي كما هو.', verifyFail: 'ظهر اختلاف غير متوقع؛ راجع التفاصيل قبل استخدام النسخة.',
     resolved: 'ملاحظات حُلّت', remaining: 'ما زالت قائمة', introduced: 'ملاحظات جديدة ظهرت', openNewRun: 'عرض فحص النسخة الجديدة',
     applied: 'طُبّق', notApplied: 'لم يُطبّق', failed: 'تعذر التطبيق', reasons: { not_found: 'النص الأصلي غير موجود في الموضع', ambiguous: 'النص مكرر في الموضع؛ أوقف التطبيق احتياطًا', unit_not_found: 'الموضع غير موجود' },
-    notTrack: 'نسخة المراجعة تلوين للنص (أحمر للجديد، رمادي مشطوب للمحذوف، أصفر لقرارك) وليست «تتبّع تغييرات» Word.',
+    notTrack: 'نسخة المراجعة تلوين للنص وليست «تتبّع تغييرات» Word، ويتصدّرها دليل ألوان.',
     history: 'نسخ سابقة جُهّزت', openPlan: 'تجهيز المخطوطة (خطة التعديل)',
   },
   en: {
-    title: 'Edit plan', intro: 'Review each item and choose: approve, reject or defer. Nothing is applied without your approval, and no gap is filled with a default value. Deferred or manual items are highlighted yellow in the review copy.',
+    title: 'Edit plan', intro: 'Review each item and choose: approve, reject or defer. Nothing is applied without your approval, and no gap is filled with a default value. Deferred or manual items are marked in blue in the review copy.',
     basedOn: 'Based on the run of {date} — manuscript version {v}', back: 'Back to results', build: 'Create edited versions',
     building: 'Applying edits, creating versions and re-running checks on your device…',
     counts: { pending: 'Undecided', approved: 'Approved', rejected: 'Rejected', deferred: 'Deferred' },
@@ -45,7 +46,7 @@ const S = {
     ratioWarn: 'This changes a scientific number. Check the source data before approving.',
     captionHint: 'Type the caption text. It will be added after the last existing caption.', declHint: 'Type the statement as approved by the authors. The app never writes it for you.',
     textHint: 'Edit the sentence as you wish. Only this sentence is replaced.', numWarn: 'Warning: numbers in your wording differ from the original.', certWarn: 'Warning: the level of certainty changed (e.g. “may”, “associated”).',
-    manualHint: 'This item needs your handling in Word. “Approve” or “Defer” puts a yellow mark at its location in the review copy.',
+    manualHint: 'This item needs your handling in Word. “Approve” or “Defer” puts a blue mark at its location in the review copy.',
     noItems: 'No items need editing in this run.', needRun: 'Run the checks first (review or compliance), then open the edit plan.',
     stale: 'This plan is based on an older run. Open the latest run so the plan uses the latest version.',
     resultTitle: 'Versions created', resultIntro: 'The clean copy was added as a new manuscript version and checked automatically.',
@@ -53,7 +54,7 @@ const S = {
     verify: 'Integrity check', verifyPass: 'Everything you did not approve stayed unchanged.', verifyFail: 'An unexpected difference appeared; review the details before using this version.',
     resolved: 'Findings resolved', remaining: 'Still open', introduced: 'New findings', openNewRun: 'View the new version’s results',
     applied: 'Applied', notApplied: 'Not applied', failed: 'Could not apply', reasons: { not_found: 'Original text not found at the location', ambiguous: 'Text repeated at the location; stopped as a precaution', unit_not_found: 'Location not found' },
-    notTrack: 'The review copy is text colouring (red = new, struck gray = removed, yellow = your decision), not Word Track Changes.',
+    notTrack: 'The review copy is text colouring, not Word Track Changes, and it opens with a colour guide.',
     history: 'Previously prepared versions', openPlan: 'Prepare manuscript (edit plan)',
   },
 };
@@ -86,7 +87,7 @@ export function planView(p, run, latestRunId, ctx) {
     h('p', { class: 'muted' }, P('intro')),
     run.id !== latestRunId && h('div', { class: 'alert alert-warn small' }, P('stale')),
     h('div', { class: 'chips' }, Object.entries(counts).filter(([, n]) => n).map(([k, n]) => h('span', { class: `chip dec-${k}` }, `${P('counts')[k]}: ${n}`))),
-    h('div', { class: 'muted small' }, P('notTrack')),
+    colorLegend(),
   );
   if (!items.length) return [header, h('div', { class: 'empty' }, P('noItems'))];
 

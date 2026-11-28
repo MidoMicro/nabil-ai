@@ -327,3 +327,9 @@ details[open].card summary::before { transform: rotate(90deg); }
 /* شاشة أول استخدام: بطاقات البدء الثلاث */
 .start-card { text-align: inherit; width: 100%; font: inherit; cursor: pointer; background: var(--card, #fff); }
 .start-card .row { margin-bottom: 4px; }
+
+/* دليل ألوان نسخة المراجعة */
+.legend { border: 1px solid var(--line, #e3e6ea); border-radius: 8px; padding: 10px 12px; margin: 10px 0; background: var(--bg-soft, #fafbfc); }
+.legend-list { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.legend-list li { display: flex; align-items: center; gap: 8px; font-size: .92rem; }
+.swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; border: 1px solid rgba(0,0,0,.15); }

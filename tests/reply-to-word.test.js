@@ -89,3 +89,39 @@ describe('التطبيق على الملف', () => {
     expect(xc).not.toContain('something else');
   });
 });
+
+describe('دليل الألوان في نسخة المراجعة', () => {
+  it('يتصدّر نسخة المراجعة بالألوان الثلاثة، ولا يظهر في النسخة النظيفة', async () => {
+    const drafts = { C1: { ok: true, decision: 'accepted', reply: 'x', edit: { unitId, current: sentence, proposed: `${sentence} [REVISED]` } } };
+    const { items, decisions } = editsFromDrafts(runWith(drafts, [row('C1', 1)]));
+    const out = await prepareManuscript({ origBuf: load('p4-revised.docx'), fileName: 'p4-revised.docx', version: 2, items, decisions, layout: manuscriptLayout(map), lang: 'ar' });
+    const xr = await (await JSZip.loadAsync(out.review)).file('word/document.xml').async('string');
+    const xc = await (await JSZip.loadAsync(out.clean)).file('word/document.xml').async('string');
+    expect(xr).toContain('دليل ألوان نسخة المراجعة');
+    expect(xr).toContain('أحمر: نص أُضيف أو عُدِّل');
+    expect(xr).toContain('أخضر مشطوب: نص حُذف');
+    expect(xr).toContain('أزرق: موضع يحتاج قرارك');
+    expect(xr).toContain('احذفها قبل التقديم');
+    expect(xc).not.toContain('دليل ألوان');
+    // الدليل قبل أول فقرة من المخطوطة
+    const text = xr.replace(/<[^>]+>/g, ' ');
+    expect(text.indexOf('دليل ألوان')).toBeLessThan(text.indexOf('[REVISED]'));
+  });
+
+  it('بالإنجليزية عند اختيار تقرير إنجليزي', async () => {
+    const drafts = { C1: { ok: true, decision: 'accepted', reply: 'x', edit: { unitId, current: sentence, proposed: `${sentence} [REVISED]` } } };
+    const { items, decisions } = editsFromDrafts(runWith(drafts, [row('C1', 1)]));
+    const out = await prepareManuscript({ origBuf: load('p4-revised.docx'), fileName: 'p4-revised.docx', version: 2, items, decisions, layout: manuscriptLayout(map), lang: 'en' });
+    const xr = await (await JSZip.loadAsync(out.review)).file('word/document.xml').async('string');
+    expect(xr).toContain('Colour guide for this review copy');
+    expect(xr).toContain('Green struck through');
+  });
+
+  it('ألوان الشاشة مصدرها الملف نفسه، فلا تفترق عنه', async () => {
+    const { REVIEW_COLORS } = await import('../src/editor/docx-edit.js');
+    expect(REVIEW_COLORS).toEqual({ changed: 'C00000', deleted: '1F7A1F', authorDecision: '1F5F8B' });
+    const legend = fs.readFileSync(path.resolve('src/ui/color-legend.js'), 'utf8');
+    expect(legend).toContain('REVIEW_COLORS');
+    expect(legend).not.toMatch(/#?C00000|#?1F7A1F|#?1F5F8B/); // لا ألوان مكتوبة بأرقامها في الواجهة
+  });
+});

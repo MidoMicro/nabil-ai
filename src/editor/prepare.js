@@ -1,5 +1,5 @@
 // تجهيز المخطوطة: تطبيق القرارات على نسختين (نظيفة ومراجعة) ثم التحقق من سلامة ما لم يُعتمد تغييره.
-import { applyEdits } from './docx-edit.js';
+import { applyEdits, REVIEW_COLORS } from './docx-edit.js';
 import { opsFromPlan, describeOps } from './plan.js';
 import { readDocx } from '../readers/docx.js';
 import { normalizeDigits } from '../core/text.js';
@@ -62,13 +62,33 @@ export function verifyVersions(orig, next, ops, results) {
   return { pass: checks.every((c) => c.pass), checks };
 }
 
+
+/** دليل الألوان الذي يتصدّر نسخة المراجعة، بلغة التقرير. */
+export function legendOp(lang = 'ar') {
+  const L = lang === 'en'
+    ? { title: 'Colour guide for this review copy — this page is not part of the manuscript; delete it before submitting.',
+        changed: 'Red: text that was added or changed.',
+        deleted: 'Green struck through: text that was removed.',
+        author: 'Blue: a place that needs your decision. Nothing here was changed automatically.' }
+    : { title: 'دليل ألوان نسخة المراجعة — هذه الصفحة ليست من المخطوطة؛ احذفها قبل التقديم.',
+        changed: 'أحمر: نص أُضيف أو عُدِّل.',
+        deleted: 'أخضر مشطوب: نص حُذف.',
+        author: 'أزرق: موضع يحتاج قرارك. لم يُعدَّل شيء هنا تلقائيًا.' };
+  return { id: 'legend', type: 'legend', title: L.title, lines: [
+    { text: L.changed, color: REVIEW_COLORS.changed },
+    { text: L.deleted, color: REVIEW_COLORS.deleted, strike: true },
+    { text: L.author, color: REVIEW_COLORS.authorDecision },
+  ] };
+}
+
 /**
  * @returns {{ clean: ArrayBuffer, review: ArrayBuffer, ops, results, rows, verification }}
  */
 export async function prepareManuscript({ origBuf, fileName, version, items, decisions, layout, lang }) {
   const { ops } = opsFromPlan(items, decisions, layout, lang);
   const clean = await applyEdits(origBuf.slice(0), ops, 'clean');
-  const review = await applyEdits(origBuf.slice(0), ops, 'review');
+  // نسخة المراجعة وحدها تحمل دليل الألوان؛ النظيفة تبقى مطابقة للمخطوطة
+  const review = await applyEdits(origBuf.slice(0), [...ops, legendOp(lang)], 'review');
   const rows = describeOps(items, decisions, clean.results);
   const orig = await readDocx(origBuf.slice(0), { fileName, version });
   const next = await readDocx(clean.buf.slice(0), { fileName, version: version + 1 });
