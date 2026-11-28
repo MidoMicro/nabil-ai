@@ -274,13 +274,33 @@ async function manuscriptMapFor(p, run) {
 }
 
 /**
+ * معرّف كل ملاحظة فريد داخل التشغيل. بعض الفحوص (تطابق الاستشهاد، Crossref) ترقّم بعدّاد يبدأ من F001
+ * بعد إعادة تحميل الصفحة، فكان يتكرر معرّف ملاحظة برمجية (ظهر F001 مرتين في 0.19.0). المكرر يأخذ
+ * الرقم التالي الشاغر بالحرف نفسه، ولا تتغير معرّفات الملاحظات الموجودة قبله.
+ */
+export function uniqueIds(others, own) {
+  const used = new Set(others.map((f) => f.id));
+  const next = {};
+  const maxOf = (letter) => Math.max(0, ...[...used].map((id) => (String(id).match(new RegExp(`^${letter}(\\d+)$`)) || [])[1]).filter(Boolean).map(Number));
+  return own.map((f) => {
+    if (!used.has(f.id)) { used.add(f.id); return f; }
+    const letter = (String(f.id).match(/^([A-Z]+)\d+$/) || [])[1] || 'F';
+    next[letter] = Math.max(next[letter] || 0, maxOf(letter)) + 1;
+    const id = `${letter}${String(next[letter]).padStart(3, '0')}`;
+    used.add(id);
+    return { ...f, id };
+  });
+}
+
+/**
  * يحفظ نتيجة فحص واحد بعد إعادة قراءة التشغيل من قاعدة البيانات، فلا يمسح نتيجة فحص آخر انتهى أثناء انتظاره.
  * قبل 0.10.1 كان تشغيل فحصين معًا يجعل آخرهما انتهاءً يكتب نسخة قديمة فوق نتيجة الآخر.
  * يأخذ من `local` ملاحظات الفحص وبنده وقسمه فقط، ويدمجها في أحدث نسخة محفوظة.
  */
 export async function persistSection(runId, local, { isOwn, checkId, key, setModel = false }) {
   const fresh = await db.get('runs', runId);
-  fresh.findings = [...fresh.findings.filter((f) => !isOwn(f)), ...local.findings.filter(isOwn)];
+  const others = fresh.findings.filter((f) => !isOwn(f));
+  fresh.findings = [...others, ...uniqueIds(others, local.findings.filter(isOwn))];
   fresh.checks = [...fresh.checks.filter((c) => c.id !== checkId), ...local.checks.filter((c) => c.id === checkId)];
   fresh[key] = local[key];
   fresh.contexts = { ...(fresh.contexts || {}), ...(local.contexts || {}) };

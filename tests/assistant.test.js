@@ -264,3 +264,14 @@ describe('الخادم الوسيط: /v1/assistant مع Anthropic وهمي', () 
     } finally { globalThis.fetch = realFetch; }
   });
 });
+
+describe('لغة الرد', () => {
+  it('الرد بلغة الواجهة حتى لو كان السؤال بلغة أخرى؛ وبلا لغة واجهة يتبع السؤال', async () => {
+    const seen = [];
+    const provider = async (pl) => { seen.push(pl.lang); return reply({ answer: 'ok' }); };
+    await runAssistant({ project, run, question: 'بماذا أبدأ؟', provider, lang: 'en' });
+    await runAssistant({ project, run, question: 'Where should I start?', provider, lang: 'ar' });
+    await runAssistant({ project, run, question: 'Where should I start?', provider });
+    expect(seen).toEqual(['en', 'ar', 'en']);
+  });
+});

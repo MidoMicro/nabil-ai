@@ -16,7 +16,7 @@ const S = {
     demo: 'معاينة تجريبية — قواعد محلية بسيطة بلا ذكاء اصطناعي، لعرض الطريقة فقط', live: 'سيُستخدم Claude عبر خادمك الوسيط',
     left: 'المتبقي لهذا المشروع: {n} من {cap} رسالة', capReached: 'بلغت الحد الأقصى ({cap} رسالة) لهذا المشروع. لن يُرسل أي طلب آخر من هذه البطاقة.',
     capWhy: 'السقف يحمي رصيد حسابك: كل رسالة تكلّف طلبًا للذكاء الاصطناعي، حتى الرد الذي يرفضه التحقق.',
-    ph: 'اكتب سؤالك عن الملاحظات… مثال: اشرح لي الملاحظة F003 بالتفصيل', send: 'أرسل', sending: 'جارٍ إعداد رد موثّق…',
+    ph: 'اكتب سؤالك عن الملاحظات… مثال: لماذا ظهرت هذه الملاحظة؟', send: 'أرسل', sending: 'جارٍ إعداد رد موثّق…',
     examples: 'أمثلة:', ex: ['بماذا أبدأ؟', 'اعرض الملاحظات المتعلقة بالأرقام', 'ما الذي لم يُفحص في هذا التشغيل؟'],
     idHint: 'الرمز بين قوسين مثل [F003] هو رقم الملاحظة في القائمة أدناه؛ اضغطه للانتقال إليها وفتح دليلها.',
     you: 'أنت', bot: 'المساعد',
@@ -49,7 +49,7 @@ const S = {
     demo: 'Demo preview — simple local rules, no AI, to show the workflow only', live: 'Claude will be used via your proxy',
     left: 'Left for this project: {n} of {cap} messages', capReached: 'You have reached the limit ({cap} messages) for this project. No further request will be sent from this card.',
     capWhy: 'The limit protects your account balance: every message costs an AI request, even a reply the verifier rejects.',
-    ph: 'Ask about the findings… e.g. explain finding F003 in detail', send: 'Send', sending: 'Preparing a verified reply…',
+    ph: 'Ask about the findings… e.g. why was this finding raised?', send: 'Send', sending: 'Preparing a verified reply…',
     examples: 'Examples:', ex: ['Where should I start?', 'Show the number-related findings', 'What was not checked in this run?'],
     idHint: 'A code in brackets such as [F003] is the finding’s number in the list below; click it to jump to the finding and open its evidence.',
     you: 'You', bot: 'Assistant',
@@ -166,7 +166,7 @@ export function assistantCard(p, run, rerender, openFinding) {
     try {
       const s = getSettings();
       const provider = live ? proxyAssistantProvider({ url: s.proxyUrl, accessCode: s.accessCode }) : demoAssistantProvider;
-      await svc.askAssistant(p.id, run.id, { question: q, provider, lang: p.reportLang || lang(), demo: !live });
+      await svc.askAssistant(p.id, run.id, { question: q, provider, lang: lang(), demo: !live }); // الرد بلغة الشاشة المفتوحة
       state.draft = '';
     } catch (e) { toast(C('errors')[e.code] || errorText(e), 'err'); }
     state.busy = false; rerender();

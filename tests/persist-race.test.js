@@ -34,3 +34,18 @@ describe('حفظ نتيجة فحص لا يمسح فحصًا آخر', () => {
     expect(out.checks.find((c) => c.id === 'contextual').v).toBe(2);
   });
 });
+
+describe('معرّفات الملاحظات فريدة داخل التشغيل', () => {
+  it('ملاحظة فحص لاحق بمعرّف مكرر تأخذ الرقم الشاغر التالي، ولا يتغير ما قبلها', async () => {
+    const { uniqueIds } = await import('../src/ui/service.js');
+    const others = [{ id: 'F001' }, { id: 'F002' }, { id: 'F007' }, { id: 'C001' }];
+    const own = [{ id: 'F001', key: 'a' }, { id: 'F003', key: 'b' }, { id: 'F002', key: 'c' }, { id: 'C001', key: 'd' }];
+    expect(uniqueIds(others, own).map((f) => f.id)).toEqual(['F008', 'F003', 'F009', 'C002']);
+    expect(own[0].id).toBe('F001'); // لا يعدّل الأصل
+  });
+  it('الحفظ عبر persistSection يمنع التكرار', async () => {
+    store.set('r', { id: 'r', findings: [{ id: 'F001', key: 'review:figure_ref:1' }], checks: [] });
+    const out = await persistSection('r', { findings: [{ id: 'F001', key: 'review:citation_mismatch:u2:2' }], checks: [] }, CM);
+    expect(out.findings.map((f) => f.id)).toEqual(['F001', 'F002']);
+  });
+});

@@ -256,7 +256,8 @@ export async function runAssistant({ project, run, followUps = {}, question, his
   const q = String(question || '').trim();
   if (!q) throw Object.assign(new Error('empty_question'), { code: 'empty_question' });
   if (q.length > MAX_QUESTION) throw Object.assign(new Error('question_too_long'), { code: 'question_too_long' });
-  const aLang = answerLang(q, lang || project.reportLang || 'ar');
+  // لغة الرد = لغة الواجهة التي يقرأ بها المستخدم إن مُرِّرت؛ وإلا لغة السؤال
+  const aLang = lang === 'ar' || lang === 'en' ? lang : answerLang(q, project.reportLang || 'ar');
   const pk = buildAssistantPacket({ project, run, followUps, question: q, history, lang: aLang, maxChars });
   let attempts = 0; let retryReasons = null; let last = null; let meta = {};
   while (attempts < maxAttempts) {
