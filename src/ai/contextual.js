@@ -3,6 +3,7 @@
 // 2) المزود يرجع ملاحظات منظمة تذكر معرفات المواضع ومقتطفات حرفية.
 // 3) تحقق برمجي صارم قبل العرض: المعرف أُرسل فعلًا، المقتطف حرفي، الأرقام المذكورة موجودة في الأدلة،
 //    الحالة من القائمة المسموحة فقط (لا «مطابق» من النموذج). ما يفشل يُحجب ويُسجَّل سببه.
+import { authHeaders } from '../net/auth-headers.js';
 import { normalizeSpace, normalizeDigits } from '../core/text.js';
 import { makeFinding } from '../engine/model.js';
 import { SECTION_TITLES } from '../readers/sections.js';
@@ -450,7 +451,7 @@ export function proxyContextProvider({ url, accessCode }) {
     try {
       res = await fetch(`${url.replace(/\/+$/, '')}/v1/contextual-review`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(accessCode)) },
         body: JSON.stringify({ units: units.map((u) => ({ id: u.id, section: u.section, text: u.text, ...(u.table ? { table: u.table, row: u.row, col: u.col } : {}) })), articleType, lang, part, parts, scope, known }),
       });
     } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
@@ -522,7 +523,7 @@ export function proxyTranslateProvider({ url, accessCode }) {
     let res;
     try {
       res = await fetch(`${url.replace(/\/+$/, '')}/v1/translate-findings`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode }, body: JSON.stringify({ items, target }),
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders(accessCode)) }, body: JSON.stringify({ items, target }),
       });
     } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
     const data = await res.json().catch(() => ({}));

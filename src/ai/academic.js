@@ -1,5 +1,6 @@
 // «الصياغة الأكاديمية»: تقسيم النص إلى جمل، إرسالها للمزود، والتحقق البرمجي من كل جملة مقترحة.
 // أي جملة تغيّر رقمًا أو مرجعًا أو اختصارًا تُرفض تلقائيًا. تغيّر درجة اليقين أو ظهور سببية جديدة يظهر كتنبيه.
+import { authHeaders } from '../net/auth-headers.js';
 import { normalizeDigits } from '../core/text.js';
 
 export const PROMPT_VERSION = 'academic-style-1.0';
@@ -107,7 +108,7 @@ export function proxyProvider({ url, accessCode }) {
     try {
       res = await fetch(`${url.replace(/\/+$/, '')}/v1/academic-style`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(accessCode)) },
         body: JSON.stringify({ sentences, mode, targetWords }),
       });
     } catch { throw Object.assign(new Error('network'), { code: 'network' }); }

@@ -7,7 +7,7 @@ const T = {
     devBadge: 'نسخة تطوير',
     safeBadge: 'المعالجة على جهازك',
     safeTitle: 'لا تُرسل الملفات إلى أي خادم. القراءة والفحص يتمان داخل هذا المتصفح.',
-    footer: 'الفحوص برمجية وتتم على جهازك، والملفات تُحفظ في هذا المتصفح فقط. الذكاء الاصطناعي يُستخدم فقط في «الصياغة الأكاديمية» وبعد موافقتك.',
+    footer: 'الفحوص البرمجية تتم على جهازك، والملفات تُحفظ في هذا المتصفح فقط. فحوص الذكاء الاصطناعي لا تعمل إلا بضغطة منك وبعد موافقتك.',
     langSwitch: 'English', langSwitchShort: 'EN', langSwitchTitle: 'Switch to English',
     // الشريط
     navHome: 'مشاريعي', navNew: 'مشروع جديد', navDemo: 'تجربة', navGuide: 'خطوات العمل', navBackup: 'نسخ احتياطي', navAcademic: 'الصياغة الأكاديمية', navPrivacy: 'الخصوصية', navSettings: 'الإعدادات',
@@ -78,7 +78,7 @@ const T = {
     devBadge: 'Development build',
     safeBadge: 'Processed on your device',
     safeTitle: 'Files are never sent to a server. Reading and checking happen inside this browser.',
-    footer: 'Checks are programmatic and run on your device; files stay in this browser. AI is used only in Academic Style, after your consent.',
+    footer: 'Programmatic checks run on your device; files stay in this browser. AI checks run only when you click, after your consent.',
     langSwitch: 'العربية', langSwitchShort: 'ع', langSwitchTitle: 'التبديل إلى العربية',
     navHome: 'Projects', navNew: 'New project', navDemo: 'Try it', navGuide: 'How it works', navBackup: 'Backup', navAcademic: 'Academic Style', navPrivacy: 'Privacy', navSettings: 'Settings',
     heroTitle: 'Check your manuscript against the journal’s requirements before you submit',

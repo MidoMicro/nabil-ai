@@ -2,15 +2,20 @@
 import { h, clear, toast } from './dom.js';
 import { getLang } from './i18n.js';
 import { icon } from './icons.js';
+import { accountsEnabled, DEFAULT_PROXY_URL } from '../net/firebase-config.js';
+import { cachedAccount, signInWithGoogle, sendEmailLink, signOutAccount, initAccount } from '../net/account.js';
+import { authHeaders } from '../net/auth-headers.js';
 import { runAcademic, demoProvider, proxyProvider, assemble, countWords, disclosureDraft } from '../ai/academic.js';
 
 const SKEY = 'nabil-ai-settings';
 const UKEY = 'nabil-ai-uses';
 const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } } };
 
-export const getSettings = () => ls.get(SKEY, { proxyUrl: '', accessCode: '', consent: false });
+// المستخدم الداخل بحسابه لا يكتب عنوان الخادم: يُستخدم العنوان الافتراضي. رمز المالك (accessCode) يبقى للمدير.
+const storedSettings = () => ls.get(SKEY, { proxyUrl: '', accessCode: '', consent: false });
+export const getSettings = () => { const s = storedSettings(); return { ...s, proxyUrl: s.proxyUrl || (cachedAccount() ? DEFAULT_PROXY_URL : '') }; };
 export const saveSettings = (s) => ls.set(SKEY, s);
-export const isConnected = () => { const s = getSettings(); return !!(s.proxyUrl && s.accessCode); };
+export const isConnected = () => { const s = getSettings(); return !!(s.proxyUrl && (s.accessCode || cachedAccount())); };
 export function currentProvider() {
   const s = getSettings();
   return isConnected() ? proxyProvider({ url: s.proxyUrl, accessCode: s.accessCode }) : demoProvider;
@@ -33,12 +38,20 @@ const S = {
     honest: 'الهدف وضوح ودقة الصياغة، وليس إخفاء استخدام الذكاء الاصطناعي. كثير من المجلات تشترط الإفصاح عنه.',
     consentTitle: 'قبل إرسال النص', consentBody: 'سيُرسل النص الذي اخترته فقط إلى خدمة Claude API من Anthropic عبر خادمك الوسيط، لاقتراح صياغة. تنطبق سياسة المزود في الاحتفاظ بالبيانات واستخدامها. لا ترسل بيانات مرضى أو معلومات تعريفية.',
     consentOk: 'موافق، أرسل', consentCancel: 'إلغاء',
-    errors: { bad_access_code: 'رمز الدخول غير صحيح.', origin_not_allowed: 'هذا الموقع غير مسموح في إعدادات الخادم الوسيط.', not_configured: 'الخادم الوسيط لم يُضبط بعد (المفتاح أو الرمز).', too_long: 'النص أطول من المسموح.', rate_limited: 'ضغط مؤقت على الخدمة؛ حاول بعد قليل.', upstream_auth: 'مفتاح Claude API غير صالح في الخادم الوسيط.', upstream_bad_request: 'رفض Claude API الطلب.', model_output_invalid: 'رد النموذج غير صالح؛ أعد المحاولة.', network: 'تعذر الاتصال بالخادم الوسيط.' },
+    errors: { bad_access_code: 'رمز الدخول غير صحيح.', origin_not_allowed: 'هذا الموقع غير مسموح في إعدادات الخادم الوسيط.', not_configured: 'الخادم الوسيط لم يُضبط بعد (المفتاح أو الرمز).', too_long: 'النص أطول من المسموح.', rate_limited: 'ضغط مؤقت على الخدمة؛ حاول بعد قليل.', upstream_auth: 'مفتاح Claude API غير صالح في الخادم الوسيط.', upstream_bad_request: 'رفض Claude API الطلب.', model_output_invalid: 'رد النموذج غير صالح؛ أعد المحاولة.', network: 'تعذر الاتصال بالخادم الوسيط.', sign_in_required: 'سجّل الدخول بحسابك من «الإعدادات» أولًا.', not_enabled: 'حسابك مسجَّل، لكن الذكاء الاصطناعي لم يُفعَّل له بعد.', token_expired: 'انتهت جلسة الدخول؛ أعد المحاولة.', bad_token: 'تعذر التحقق من الدخول؛ اخرج وادخل مرة أخرى.', email_not_verified: 'الإيميل غير مؤكَّد في حسابك.', auth_unavailable: 'تعذر التحقق من الدخول الآن؛ حاول بعد قليل.', auth_not_configured: 'الخادم الوسيط لم يُضبط لدخول الحسابات بعد.' },
     setTitle: 'الإعدادات — الاتصال بالذكاء الاصطناعي', setIntro: 'المفتاح لا يُكتب هنا أبدًا. المفتاح محفوظ في خادمك الوسيط (Cloudflare). هنا فقط عنوان الخادم ورمز الدخول الخاص بك.',
     proxyUrl: 'عنوان الخادم الوسيط', accessCode: 'رمز الدخول', save: 'حفظ', test: 'اختبار الاتصال', clearConn: 'إلغاء الاتصال',
     saved: 'حُفظت الإعدادات.', testOk: 'الخادم يعمل، وهذا الموقع مسموح له، ورمز الدخول صحيح.', testBad: 'الخادم يعمل لكنه غير مضبوط بالكامل.', testFail: 'تعذر الوصول للخادم.',
     testBadCode: 'الخادم يعمل، لكن رمز الدخول غير صحيح. اكتب الرمز نفسه المحفوظ في ACCESS_CODE على Cloudflare.', testOrigin: 'الخادم يعمل، لكن عنوان هذا الموقع غير موجود في ALLOWED_ORIGINS على Cloudflare.', testHint: 'الاختبار لا يرسل نصًا للذكاء الاصطناعي ولا يكلّف شيئًا.',
-    privacy: 'أين تذهب البيانات؟ الفحوص العادية تتم على جهازك. «الصياغة الأكاديمية» فقط ترسل النص الذي تختاره، بعد موافقتك، إلى Claude API عبر خادمك.',
+    acTitle: 'حسابك', acIntro: 'ادخل بحساب Google أو برابط يصلك على الإيميل. الحساب للهوية فقط: مخطوطاتك وتقاريرك تبقى محفوظة على هذا المتصفح ولا تُرفع إلى أي خادم.',
+    acGoogle: 'الدخول بحساب Google', acEmail: 'أو اكتب إيميلك', acEmailPh: 'name@university.edu', acSend: 'أرسل رابط الدخول',
+    acSent: 'أرسلنا رابط الدخول إلى {e}. افتحه من هذا المتصفح نفسه. لو لم تجده، انظر في الرسائل غير المرغوب فيها (Spam).',
+    acIn: 'داخل باسم: {e}', acOut: 'تسجيل الخروج', acCheck: 'اختبار الحساب', acBadEmail: 'اكتب إيميلًا صحيحًا.',
+    acFail: 'تعذر الدخول ({c}).', acPopup: 'أُغلقت نافذة Google قبل إكمال الدخول.',
+    acOk: 'الدخول سليم، والذكاء الاصطناعي مفعَّل لحسابك.', acNotEnabled: 'الدخول سليم، لكن الذكاء الاصطناعي لم يُفعَّل لحسابك بعد. هذه مرحلة تجربة مغلقة: يُفعَّل الحساب بإذن من صاحب الموقع.',
+    acOldProxy: 'الخادم الوسيط يحتاج تحديثًا ليتعرّف على الحسابات.', acCheckHint: 'الاختبار لا يرسل نصًا للذكاء الاصطناعي ولا يكلّف شيئًا.',
+    adminTitle: 'إعدادات المدير (رمز الدخول)', adminHint: 'لصاحب الموقع فقط. إذا كتبت رمز الدخول هنا يُستخدم بدل الحساب.',
+    privacy: 'أين تذهب البيانات؟ الفحوص البرمجية تتم على جهازك. فحوص الذكاء الاصطناعي ترسل النص اللازم لها فقط، بعد ضغطك وموافقتك، إلى Claude API عبر الخادم الوسيط. التفاصيل في صفحة «الخصوصية».',
     suggest: 'اقترح صياغة أكاديمية', suggestBlocked: 'المقترح غيّر عنصرًا مقفولًا فرُفض. عدّل يدويًا.',
   },
   en: {
@@ -57,12 +70,20 @@ const S = {
     honest: 'The goal is clear, accurate wording — not hiding AI use. Many journals require disclosing it.',
     consentTitle: 'Before sending', consentBody: 'Only the text you selected will be sent to Anthropic’s Claude API through your proxy, to suggest wording. The provider’s data retention and use policy applies. Do not send patient data or identifying information.',
     consentOk: 'Agree and send', consentCancel: 'Cancel',
-    errors: { bad_access_code: 'Wrong access code.', origin_not_allowed: 'This site is not allowed in the proxy settings.', not_configured: 'The proxy is not configured yet (key or code).', too_long: 'Text is too long.', rate_limited: 'Service busy; try again shortly.', upstream_auth: 'The Claude API key in the proxy is invalid.', upstream_bad_request: 'The Claude API rejected the request.', model_output_invalid: 'Invalid model response; try again.', network: 'Could not reach the proxy.' },
+    errors: { bad_access_code: 'Wrong access code.', origin_not_allowed: 'This site is not allowed in the proxy settings.', not_configured: 'The proxy is not configured yet (key or code).', too_long: 'Text is too long.', rate_limited: 'Service busy; try again shortly.', upstream_auth: 'The Claude API key in the proxy is invalid.', upstream_bad_request: 'The Claude API rejected the request.', model_output_invalid: 'Invalid model response; try again.', network: 'Could not reach the proxy.', sign_in_required: 'Sign in from Settings first.', not_enabled: 'Your account is registered, but AI is not enabled for it yet.', token_expired: 'Your session expired; try again.', bad_token: 'Sign-in could not be verified; sign out and in again.', email_not_verified: 'The email on your account is not verified.', auth_unavailable: 'Sign-in cannot be verified right now; try again shortly.', auth_not_configured: 'The proxy is not set up for account sign-in yet.' },
     setTitle: 'Settings — AI connection', setIntro: 'The API key is never entered here. It lives in your proxy (Cloudflare). Here you only set the proxy address and your access code.',
     proxyUrl: 'Proxy URL', accessCode: 'Access code', save: 'Save', test: 'Test connection', clearConn: 'Disconnect',
     saved: 'Settings saved.', testOk: 'The proxy is up, this site is allowed, and the access code is correct.', testBad: 'Proxy is up but not fully configured.', testFail: 'Could not reach the proxy.',
     testBadCode: 'The proxy is up, but the access code is wrong. Enter the same code stored in ACCESS_CODE on Cloudflare.', testOrigin: 'The proxy is up, but this site’s address is not in ALLOWED_ORIGINS on Cloudflare.', testHint: 'The test sends no text to the AI and costs nothing.',
-    privacy: 'Where does data go? Regular checks run on your device. Only Academic Style sends the text you choose, after your consent, to the Claude API through your proxy.',
+    acTitle: 'Your account', acIntro: 'Sign in with Google or with a link sent to your email. The account is for identity only: your manuscripts and reports stay in this browser and are never uploaded to any server.',
+    acGoogle: 'Sign in with Google', acEmail: 'Or enter your email', acEmailPh: 'name@university.edu', acSend: 'Send sign-in link',
+    acSent: 'We sent a sign-in link to {e}. Open it in this same browser. If you cannot find it, check your spam folder.',
+    acIn: 'Signed in as: {e}', acOut: 'Sign out', acCheck: 'Test account', acBadEmail: 'Enter a valid email.',
+    acFail: 'Sign-in failed ({c}).', acPopup: 'The Google window was closed before sign-in finished.',
+    acOk: 'Sign-in works, and AI is enabled for your account.', acNotEnabled: 'Sign-in works, but AI is not enabled for your account yet. This is a closed trial: accounts are enabled by the site owner.',
+    acOldProxy: 'The proxy needs an update to recognise accounts.', acCheckHint: 'The test sends no text to the AI and costs nothing.',
+    adminTitle: 'Admin settings (access code)', adminHint: 'For the site owner only. If an access code is entered here, it is used instead of the account.',
+    privacy: 'Where does data go? Programmatic checks run on your device. AI checks send only the text they need, after your click and consent, to the Claude API through the proxy. Details on the Privacy page.',
     suggest: 'Suggest academic wording', suggestBlocked: 'The suggestion changed a locked element and was rejected. Edit manually.',
   },
 };
@@ -184,13 +205,54 @@ function disclosureBlock() {
   );
 }
 
+function accountCard(rerender) {
+  const acc = cachedAccount();
+  const status = h('div', {});
+  const say = (cls, text) => { clear(status); status.append(h('div', { class: `alert ${cls} small` }, text)); };
+  const fail = (e) => say('alert-err', e?.code === 'auth/popup-closed-by-user' || e?.code === 'auth/cancelled-popup-request' ? A('acPopup') : A('acFail', { c: e?.code || e?.message || 'error' }));
+  if (acc) {
+    return h('div', { class: 'card' },
+      h('h2', {}, A('acTitle')),
+      h('p', {}, h('strong', { dir: 'ltr' }, A('acIn', { e: acc.email }))),
+      h('div', { class: 'row gap wrap' },
+        h('button', { class: 'btn', onclick: async () => {
+          clear(status);
+          try {
+            const r = await fetch(`${DEFAULT_PROXY_URL}/v1/whoami`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders('')) }, body: '{}' });
+            const d = await r.json().catch(() => ({}));
+            if (r.ok && d.ok) say('alert-ok', `${A('acOk')} ${A('acCheckHint')}`);
+            else if (d.error === 'not_enabled') say('alert-warn', A('acNotEnabled'));
+            else if (d.error === 'not_found') say('alert-warn', A('acOldProxy'));
+            else say('alert-err', A('errors')[d.error] || A('testBad'));
+          } catch { say('alert-err', A('testFail')); }
+        } }, A('acCheck')),
+        h('button', { class: 'btn btn-ghost', onclick: async () => { try { await signOutAccount(); rerender(); } catch (e) { fail(e); } } }, A('acOut')),
+      ),
+      status,
+    );
+  }
+  const email = h('input', { dir: 'ltr', type: 'email', placeholder: A('acEmailPh'), autocomplete: 'email' });
+  return h('div', { class: 'card' },
+    h('h2', {}, A('acTitle')),
+    h('p', { class: 'muted' }, A('acIntro')),
+    h('button', { class: 'btn btn-primary', onclick: async () => { clear(status); try { await signInWithGoogle(); rerender(); } catch (e) { fail(e); } } }, A('acGoogle')),
+    h('div', { class: 'field', style: 'margin-top:1rem' }, h('label', { class: 'label' }, A('acEmail')), email),
+    h('button', { class: 'btn', onclick: async () => {
+      const v = email.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { say('alert-warn', A('acBadEmail')); return; }
+      try { await sendEmailLink(v); say('alert-ok', A('acSent', { e: v })); } catch (e) { fail(e); }
+    } }, A('acSend')),
+    status,
+  );
+}
+
 export function settingsView(rerender) {
-  const s = getSettings();
+  if (accountsEnabled()) initAccount().catch(() => { /* يظهر الخطأ عند الضغط على زر */ });
+  const s = storedSettings();
   const url = h('input', { dir: 'ltr', value: s.proxyUrl, placeholder: 'https://nabil-proxy.<name>.workers.dev' });
   const code = h('input', { dir: 'ltr', type: 'password', value: s.accessCode, autocomplete: 'off' });
   const status = h('div', {});
-  return h('div', { class: 'card form' },
-    h('h1', {}, icon('gear', 24), ' ', A('setTitle')),
+  const admin = h('div', { class: 'form' },
     h('p', { class: 'muted' }, A('setIntro')),
     h('div', { class: 'field' }, h('label', { class: 'label' }, A('proxyUrl')), url),
     h('div', { class: 'field' }, h('label', { class: 'label' }, A('accessCode')), code),
@@ -212,6 +274,18 @@ export function settingsView(rerender) {
       h('button', { class: 'btn btn-ghost', onclick: () => { saveSettings({ proxyUrl: '', accessCode: '', consent: false }); rerender(); } }, A('clearConn')),
     ),
     status,
+  );
+  if (!accountsEnabled()) {
+    return h('div', { class: 'card form' }, h('h1', {}, icon('gear', 24), ' ', A('setTitle')), admin, h('div', { class: 'alert alert-info small' }, A('privacy')));
+  }
+  return h('div', { class: 'form' },
+    h('h1', {}, icon('gear', 24), ' ', A('setTitle')),
+    accountCard(rerender),
+    h('details', { class: 'card', open: !!s.accessCode },
+      h('summary', {}, h('strong', {}, A('adminTitle'))),
+      h('p', { class: 'muted small' }, A('adminHint')),
+      admin,
+    ),
     h('div', { class: 'alert alert-info small' }, A('privacy')),
   );
 }

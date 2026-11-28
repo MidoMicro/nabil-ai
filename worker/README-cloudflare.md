@@ -18,6 +18,8 @@
 | `ACCESS_CODE` | **Secret** | رمز دخول تختاره أنت (12 حرفًا على الأقل، أرقام وحروف). احفظه عندك. |
 | `ANTHROPIC_API_KEY` | **Secret** | مفتاح Claude API — يُنشأ من console.anthropic.com ويُلصق هنا مباشرة |
 | `MODEL` | Text (اختياري) | `claude-sonnet-5-5` |
+| `FIREBASE_PROJECT_ID` | Text (اختياري، 6أ) | معرّف مشروع Firebase (`projectId`). يفعّل دخول المستخدمين بحساباتهم. |
+| `ALLOWED_EMAILS` | Text (اختياري، 6أ) | إيميلات مسموح لها بالذكاء، مفصولة بفواصل. مؤقت حتى نظام الرصيد (6ب). |
 
 ثم **Deploy**.
 

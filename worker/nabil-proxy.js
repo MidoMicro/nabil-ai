@@ -7,6 +7,9 @@
 //   ALLOWED_ORIGINS    (Text)    المواقع المسموح لها، مفصولة بفواصل
 //                                 مثال: https://midomicro.github.io,https://claude.ai
 //   MODEL              (Text, اختياري) الافتراضي claude-sonnet-5-5
+//   FIREBASE_PROJECT_ID (Text, اختياري) معرّف مشروع Firebase؛ يفعّل دخول المستخدمين بحساباتهم (الخطوة 6أ)
+//   ALLOWED_EMAILS     (Text, اختياري) إيميلات مسموح لها باستخدام الذكاء، مفصولة بفواصل
+//                                 (مؤقت حتى نظام الرصيد في 6ب؛ من يدخل بإيميل غير مدرج يُرفض بـ not_enabled)
 //
 // لا يُسجَّل نص المخطوطة في أي سجل.
 
@@ -24,6 +27,7 @@ const CM_PROMPT_VERSION = 'citation-match-1.0';
 const CM_MAX_ITEMS = 400;
 const CM_MAX_CHARS = 28000;
 const AS_PROMPT_VERSION = 'assistant-1.0';
+const AUTH_VERSION = 'auth-1.0';
 const AS_MAX_CHARS = 34000;
 const AS_CHECKS = ['contextual', 'numbers', 'citation_match', 'reference_data', 'review', 'journal', 'package', 'compare', 'manual'];
 
@@ -182,7 +186,7 @@ function cors(origin, allowed) {
   return {
     'Access-Control-Allow-Origin': ok ? origin : 'null',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Nabil-Access',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Nabil-Access, Authorization',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -198,6 +202,68 @@ function safeEqual(a, b) {
   return r === 0;
 }
 
+// ───────── الدخول بحساب (Firebase) — 6أ ─────────
+// رمز Firebase (ID token) توقيعه RS256 بمفاتيح Google العامة. نتحقق من التوقيع والجهة والمشروع والصلاحية
+// هنا على الخادم؛ لا نثق بأي معلومة يرسلها المتصفح عن هوية المستخدم.
+const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const jwksCache = { keys: null, until: 0 };
+const b64urlBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+const b64urlJson = (s) => JSON.parse(new TextDecoder().decode(b64urlBytes(s)));
+
+async function googleKeys(force = false) {
+  if (!force && jwksCache.keys && Date.now() < jwksCache.until) return jwksCache.keys;
+  const r = await fetch(JWKS_URL);
+  if (!r.ok) throw new Error('jwks_unavailable');
+  const d = await r.json();
+  const maxAge = Number((r.headers.get('cache-control') || '').match(/max-age=(\d+)/)?.[1] || 3600);
+  jwksCache.keys = Array.isArray(d.keys) ? d.keys : [];
+  jwksCache.until = Date.now() + Math.min(maxAge, 6 * 3600) * 1000;
+  return jwksCache.keys;
+}
+
+/** يرجع { uid, email, emailVerified } أو يرمي خطأ باسم السبب. */
+async function verifyFirebaseToken(token, projectId, nowSec = Math.floor(Date.now() / 1000)) {
+  if (!projectId) throw new Error('auth_not_configured');
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) throw new Error('bad_token');
+  let header, claims;
+  try { header = b64urlJson(parts[0]); claims = b64urlJson(parts[1]); } catch { throw new Error('bad_token'); }
+  if (header.alg !== 'RS256' || !header.kid) throw new Error('bad_token');
+  let jwk = (await googleKeys()).find((k) => k.kid === header.kid);
+  if (!jwk) jwk = (await googleKeys(true)).find((k) => k.kid === header.kid); // تدوير المفاتيح
+  if (!jwk) throw new Error('bad_token');
+  const key = await crypto.subtle.importKey('jwk', { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlBytes(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+  if (!ok) throw new Error('bad_token');
+  const skew = 300;
+  if (claims.aud !== projectId || claims.iss !== `https://securetoken.google.com/${projectId}`) throw new Error('bad_token');
+  if (typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 128) throw new Error('bad_token');
+  if (!(claims.exp > nowSec)) throw new Error('token_expired');
+  if (!(claims.iat <= nowSec + skew) || (claims.auth_time && !(claims.auth_time <= nowSec + skew))) throw new Error('bad_token');
+  return { uid: claims.sub, email: String(claims.email || '').toLowerCase(), emailVerified: claims.email_verified === true };
+}
+
+/**
+ * من يطلب؟ رمز المالك ⟵ admin. رمز Firebase صالح بإيميل موثّق ومدرج ⟵ user.
+ * يرجع { who } أو { error, status, email? }.
+ */
+async function identify(request, env) {
+  const code = request.headers.get('X-Nabil-Access') || '';
+  if (code) return env.ACCESS_CODE && safeEqual(code, env.ACCESS_CODE) ? { who: { role: 'admin' } } : { error: 'bad_access_code', status: 401 };
+  const m = (request.headers.get('Authorization') || '').match(/^Bearer\s+(\S+)$/);
+  if (!m) return { error: 'sign_in_required', status: 401 };
+  if (!env.FIREBASE_PROJECT_ID) return { error: 'auth_not_configured', status: 500 };
+  let u;
+  try { u = await verifyFirebaseToken(m[1], env.FIREBASE_PROJECT_ID); } catch (e) {
+    const r = e.message === 'jwks_unavailable' ? 'auth_unavailable' : e.message === 'token_expired' ? 'token_expired' : 'bad_token';
+    return { error: r, status: r === 'auth_unavailable' ? 502 : 401 };
+  }
+  if (!u.email || !u.emailVerified) return { error: 'email_not_verified', status: 403 };
+  const list = (env.ALLOWED_EMAILS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (!list.includes(u.email)) return { error: 'not_enabled', status: 403, email: u.email };
+  return { who: { role: 'user', uid: u.uid, email: u.email } };
+}
+
 function extractJson(text) {
   const t = (text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
   const s = t.indexOf('{'); const e = t.lastIndexOf('}');
@@ -206,6 +272,8 @@ function extractJson(text) {
 }
 
 export default {
+  // للاختبارات فقط: التحقق من رمز Firebase دون المرور بالشبكة الحقيقية
+  _verifyFirebaseToken: verifyFirebaseToken,
   async fetch(request, env) {
     const allowed = (env.ALLOWED_ORIGINS || '').split(',').map((x) => x.trim()).filter(Boolean);
     const origin = request.headers.get('Origin') || '';
@@ -214,17 +282,21 @@ export default {
 
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/health') {
-      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && env.ACCESS_CODE), promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION, assistantPromptVersion: AS_PROMPT_VERSION }, 200, h);
+      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && (env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)), accounts: !!env.FIREBASE_PROJECT_ID, authVersion: AUTH_VERSION, promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION, assistantPromptVersion: AS_PROMPT_VERSION }, 200, h);
     }
     const isCtx = url.pathname === '/v1/contextual-review';
     const isTr = url.pathname === '/v1/translate-findings';
     const isRd = url.pathname === '/v1/reply-drafts';
     const isCm = url.pathname === '/v1/citation-match';
     const isAs = url.pathname === '/v1/assistant';
-    if (request.method !== 'POST' || (url.pathname !== '/v1/academic-style' && !isCtx && !isTr && !isRd && !isCm && !isAs)) return json({ error: 'not_found' }, 404, h);
+    const isWho = url.pathname === '/v1/whoami';
+    if (request.method !== 'POST' || (url.pathname !== '/v1/academic-style' && !isCtx && !isTr && !isRd && !isCm && !isAs && !isWho)) return json({ error: 'not_found' }, 404, h);
     if (!allowed.includes(origin)) return json({ error: 'origin_not_allowed' }, 403, h);
-    if (!env.ANTHROPIC_API_KEY || !env.ACCESS_CODE) return json({ error: 'not_configured' }, 500, h);
-    if (!safeEqual(request.headers.get('X-Nabil-Access') || '', env.ACCESS_CODE)) return json({ error: 'bad_access_code' }, 401, h);
+    if (!env.ANTHROPIC_API_KEY || !(env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)) return json({ error: 'not_configured' }, 500, h);
+    const id = await identify(request, env);
+    if (id.error) return json({ error: id.error, ...(id.email ? { email: id.email } : {}) }, id.status, h);
+    // «من أنا؟» لا يصل لأي نموذج ولا يكلّف شيئًا: يؤكد للواجهة أن الدخول والإذن سليمان
+    if (isWho) return json({ ok: true, role: id.who.role, email: id.who.email || null, authVersion: AUTH_VERSION }, 200, h);
 
     let body;
     try { body = await request.json(); } catch { return json({ error: 'bad_json' }, 400, h); }

@@ -42,6 +42,21 @@ describe('CSP تسمح بما يطلبه الكود فعلًا', () => {
     }
   });
 
+  it('مضيفات الدخول بالحساب (Firebase) مسموحة: يطلبها كود المكتبة لا كودنا، فلا يراها فحص src', () => {
+    // مأخوذة من كود @firebase/auth نفسه: نداءات الدخول وتجديد الرمز، وسكربت نافذة Google، وإطار authDomain
+    expect(connect).toContain('https://identitytoolkit.googleapis.com');
+    expect(connect).toContain('https://securetoken.googleapis.com');
+    expect((csp.match(/script-src ([^;]+)/) || [])[1]).toContain('https://apis.google.com');
+    expect((csp.match(/frame-src ([^;]+)/) || [])[1]).toContain('https://*.firebaseapp.com');
+    const lib = fs.readdirSync('node_modules/@firebase/auth/dist/esm').filter((f) => /^index-.*\.js$/.test(f)).map((f) => read(`node_modules/@firebase/auth/dist/esm/${f}`)).join('');
+    for (const host of ['identitytoolkit.googleapis.com', 'securetoken.googleapis.com', 'apis.google.com/js/api.js']) expect(lib).toContain(host);
+  });
+
+  it('عنوان الخادم الافتراضي للحسابات مسموح في connect-src', async () => {
+    const { DEFAULT_PROXY_URL } = await import('../src/net/firebase-config.js');
+    expect(DEFAULT_PROXY_URL).toMatch(/^https:\/\/[a-z0-9.-]+\.workers\.dev$/);
+  });
+
   it('Crossref مسموح به صراحةً', () => {
     expect(connect).toContain('https://api.crossref.org');
   });

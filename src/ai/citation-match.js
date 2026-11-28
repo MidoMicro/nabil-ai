@@ -5,6 +5,7 @@
 // - الحكم يقوم على بيانات المرجع كما وردت في قائمة المراجع، لا على نص المقال المرجعي.
 // - تناسب الموضوع لا يثبت أن المرجع يدعم الادعاء؛ لذلك لا تُستخدم حالة «مطابق» أبدًا،
 //   وكل ملاحظة تخرج بحالة «يحتاج تحققًا» ليراجعها المؤلف في المصدر الأصلي.
+import { authHeaders } from '../net/auth-headers.js';
 import { normalizeSpace } from '../core/text.js';
 import { makeFinding } from '../engine/model.js';
 
@@ -86,7 +87,7 @@ export function proxyCiteMatchProvider({ url, accessCode }) {
     try {
       res = await fetch(`${url.replace(/\/+$/, '')}/v1/citation-match`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(accessCode)) },
         body: JSON.stringify({ items, lang }),
       });
     } catch { throw Object.assign(new Error('network'), { code: 'network' }); }

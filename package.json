@@ -1,6 +1,6 @@
 {
   "name": "nabil-ai",
-  "version": "0.19.6",
+  "version": "0.20.0",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -16,6 +16,7 @@
   "dependencies": {
     "@xmldom/xmldom": "^0.9.12",
     "docx": "^9.16.1",
+    "firebase": "^13.4.0",
     "jszip": "^3.10.2",
     "pdfjs-dist": "^6.5.438"
   },

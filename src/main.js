@@ -15,8 +15,10 @@ import { numbersCard } from './ui/numbers-view.js';
 import { referenceCheckCard } from './ui/reference-check-view.js';
 import { compareView } from './ui/compare-view.js';
 import { assistantCard } from './ui/assistant-view.js';
+import { accountsEnabled } from './net/firebase-config.js';
+import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.19.6';
+const APP_VERSION = '0.20.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -654,6 +656,12 @@ async function render() {
     console.error(e);
     shell(h('div', { class: 'alert alert-err' }, t('uiError')));
   }
+}
+
+// الحساب: تُحمَّل مكتبة الدخول فقط لمن دخل من قبل أو فتح رابط الدخول من الإيميل
+if (accountsEnabled()) {
+  onAccountChange(() => route());
+  if (cachedAccount() || /[?&](oobCode|apiKey)=/.test(location.search)) initAccount().catch((e) => console.error('account', e?.code || e));
 }
 
 ui.keepScroll = false;

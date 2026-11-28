@@ -1,6 +1,7 @@
 // المساعد المربوط بنتائج التشغيل (التصميم: claude/08).
 // ليس شات بوت عامًا: يجيب من ملاحظات التشغيل وجدول الفحوص فقط، ولا يُنشئ حكمًا جديدًا،
 // ولا يحكم بالجاهزية، ولا يعدّل شيئًا. كل رد يمر بتحقق برمجي قبل العرض، والرد الذي يفشل لا يظهر.
+import { authHeaders } from '../net/auth-headers.js';
 import { normalizeSpace, normalizeDigits, contentTokens } from '../core/text.js';
 import { STATUS, PRIORITY, FOLLOW, METHOD, PATHS } from '../engine/model.js';
 
@@ -351,7 +352,7 @@ export function proxyAssistantProvider({ url, accessCode }) {
   return async (payload) => {
     let res;
     try {
-      res = await fetch(`${url.replace(/\/+$/, '')}/v1/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode }, body: JSON.stringify(payload) });
+      res = await fetch(`${url.replace(/\/+$/, '')}/v1/assistant`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders(accessCode)) }, body: JSON.stringify(payload) });
     } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error || `http_${res.status}`), { code: data.error || `http_${res.status}`, detail: data.detail || null });

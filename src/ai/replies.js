@@ -1,6 +1,7 @@
 // المرحلة 4ب: مسودات ردود على المحكّمين بالذكاء الاصطناعي — مسودات فقط، يقبلها المؤلف أو يرفضها.
 // حواجز برمجية: لا ادعاء تنفيذ («أضفنا/صححنا/أجرينا») إلا لطلب «تم التحقق من تعديله»،
 // لا أرقام أو أشكال أو جداول من خارج المصادر المرسلة، واقتراح تعديل المخطوطة يقتبس نصًا موجودًا حرفيًا.
+import { authHeaders } from '../net/auth-headers.js';
 import { normalizeSpace, normalizeDigits, contentTokens } from '../core/text.js';
 
 export const REPLY_PROMPT_VERSION = 'reply-drafts-1.1';
@@ -91,7 +92,7 @@ export function proxyReplyProvider({ url, accessCode }) {
   return async ({ items, lang }) => {
     let res;
     try {
-      res = await fetch(`${url.replace(/\/+$/, '')}/v1/reply-drafts`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nabil-Access': accessCode }, body: JSON.stringify({ items, lang }) });
+      res = await fetch(`${url.replace(/\/+$/, '')}/v1/reply-drafts`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders(accessCode)) }, body: JSON.stringify({ items, lang }) });
     } catch { throw Object.assign(new Error('network'), { code: 'network' }); }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error || `http_${res.status}`), { code: data.error || `http_${res.status}`, detail: data.detail || null });

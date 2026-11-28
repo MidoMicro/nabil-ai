@@ -29,13 +29,23 @@ describe('صفحة الخصوصية تطابق الكود', () => {
       'translate-findings': ['ترجمة الملاحظات'],
       crossref: ['Crossref'],
       assistant: ['المساعد (أسئلة عن النتائج)', 'لا المخطوطة كاملة'],
+      whoami: ['الحساب والدخول', 'يرسل هذا الرمز وحده بلا أي نص'],
     };
     for (const e of endpoints) {
       expect(mapped[e], `مسار جديد بلا وصف في صفحة الخصوصية: ${e}`).toBeTruthy();
       for (const needle of mapped[e]) expect(privacy).toContain(needle);
     }
     // لا مسار شبكي خارج القائمة المعروفة
-    expect([...endpoints].sort()).toEqual(['academic-style', 'assistant', 'citation-match', 'contextual-review', 'crossref', 'reply-drafts', 'translate-findings']);
+    expect([...endpoints].sort()).toEqual(['academic-style', 'assistant', 'citation-match', 'contextual-review', 'crossref', 'reply-drafts', 'translate-findings', 'whoami']);
+  });
+
+  it('الدخول عبر Firebase موصوف: ما يصل Google، وما يصل الخادم، وأن الحساب لا يمس الملفات', () => {
+    const usesFirebase = walk(SRC).some((f) => /from 'firebase\/|import\('firebase\//.test(read(f)));
+    expect(usesFirebase).toBe(true);
+    expect(privacy).toContain('Firebase Authentication');
+    expect(privacy).toContain('الحساب للهوية فقط');
+    expect(privacy).toContain('رمز دخول مؤقت يحمل إيميلك');
+    expect(privacy).toContain('Firebase Authentication verifies');
   });
 
   it('لا تَعِد بعدم الاحتفاظ أو عدم التدريب', () => {
