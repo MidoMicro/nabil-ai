@@ -11,7 +11,7 @@ const IMPACT = {
   caption: { ar: 'يضيف فقرة تسمية جديدة بنصك أنت؛ لا يغيّر نصًا موجودًا.', en: 'Adds a new caption paragraph with your own text; existing text is unchanged.' },
   declaration: { ar: 'يضيف عنوانًا وفقرة إقرار بنصك أنت قبل قائمة المراجع.', en: 'Adds a heading and a statement paragraph with your text before the references.' },
   text: { ar: 'يستبدل جملة واحدة بصياغتك. أي تغيير في الأرقام أو درجة اليقين يظهر كتنبيه.', en: 'Replaces one sentence with your wording. Any change to numbers or certainty is flagged.' },
-  manual: { ar: 'لا يُعدَّل تلقائيًا. عند الموافقة أو التأجيل يُعلَّم الموضع بالأصفر في نسخة المراجعة لتعالجه بنفسك.', en: 'Not edited automatically. If approved or deferred, the location is highlighted yellow in the review copy for you to handle.' },
+  manual: { ar: 'لا يُعدَّل تلقائيًا. عند الموافقة أو التأجيل يُعلَّم الموضع بالأزرق في نسخة المراجعة لتعالجه بنفسك.', en: 'Not edited automatically. If approved or deferred, the location is marked in blue in the review copy for you to handle.' },
 };
 
 const CAPTION_PREFIX = { figure: { en: 'Figure', ar: 'الشكل' }, table: { en: 'Table', ar: 'الجدول' } };

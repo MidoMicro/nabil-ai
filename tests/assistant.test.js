@@ -322,3 +322,16 @@ describe('سؤال الجاهزية: يجيب التطبيق بلا نموذج',
     for (const q of ['Show the findings related to numbers', 'بماذا أبدأ؟', 'Why was F003 raised?', 'Draft a reply for F002']) expect(READINESS_Q_RE.test(q), q).toBe(false);
   });
 });
+
+describe('سجل المحادثة في الحزمة', () => {
+  it('مقصوص، وبلا بيانات الجاهزية المحلية ولا الردود المرفوضة', () => {
+    const history = [
+      { role: 'user', text: 'بماذا أبدأ؟' }, { role: 'assistant', ok: true, answer: 'أ'.repeat(3000) },
+      { role: 'user', text: 'Is it ready?' }, { role: 'assistant', ok: true, local: true, answer: 'Checks…' },
+      { role: 'user', text: 'q2' }, { role: 'assistant', ok: false, answer: null },
+    ];
+    const p = buildAssistantPacket({ project, run, question: 'x', history });
+    expect(p.payload.history.map((t) => t.text.slice(0, 12))).toEqual(['بماذا أبدأ؟', 'أأأأأأأأأأأأ', 'q2']);
+    expect(p.payload.history[1].text.length).toBe(500);
+  });
+});

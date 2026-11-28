@@ -134,8 +134,14 @@ export function buildAssistantPacket({ project, run, followUps = {}, question, h
   const { byAlias, byKey } = aliasFindings(findings);
   const checks = checksTable(run, lang);
   const counts = countsOf(findings, checks, followUps);
-  const recent = history.filter((t) => t.role === 'user' || (t.role === 'assistant' && t.ok)).slice(-HISTORY_TURNS)
-    .map((t) => ({ role: t.role, text: cut(t.role === 'user' ? t.text : t.answer, 1500) }));
+  // السجل يُرسل مع كل سؤال فيأكل من مساحة الملاحظات: على ANDV نزل العدد من 17 إلى 16 مع طول المحادثة (claude/09 §2.3).
+  // تكفي بداية كل رد لفهم سؤال المتابعة، وبيانات الجاهزية المحلية لا تفيد النموذج فتُستبعد هي وسؤالها.
+  const kept = []; for (let i = 0; i < history.length; i++) {
+    const t = history[i];
+    if (t.role === 'assistant' && (!t.ok || t.local)) { if (t.local && kept.at(-1)?.role === 'user') kept.pop(); continue; }
+    kept.push(t);
+  }
+  const recent = kept.slice(-HISTORY_TURNS).map((t) => ({ role: t.role, text: cut(t.role === 'user' ? t.text : t.answer, t.role === 'user' ? 400 : 500) }));
   const lastAnswer = [...history].reverse().find((t) => t.role === 'assistant' && t.ok);
   const lastCited = new Set(lastAnswer?.findingKeys || []);
   const projectInfo = { name: cut(project.name, 200), articleType: project.articleType, journal: cut(project.journal || '', 200) || null, reportLanguage: project.reportLang };

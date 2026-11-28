@@ -1,6 +1,6 @@
 // محرك تعديل DOCX الآمن: يطبّق عمليات معتمدة على نسخة جديدة دون المساس بباقي أجزاء الملف.
 // النسخة «النظيفة» تحتوي التعديلات فقط. نسخة «المراجعة» تلوّن النص الجديد بالأحمر، وتُظهر النص المحذوف مشطوبًا،
-// وتضع مواضع قرار المؤلف بخلفية صفراء. هذا تلوين للنص وليس «تتبّع تغييرات» Word.
+// وتضع مواضع قرار المؤلف بالأزرق (REVIEW_COLORS). هذا تلوين للنص وليس «تتبّع تغييرات» Word.
 import JSZip from 'jszip';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { hasArabic } from '../core/text.js';
@@ -228,7 +228,7 @@ class Doc {
     return { ok: true };
   }
 
-  /** علامة قرار المؤلف (صفراء) في نهاية الفقرة — لنسخة المراجعة فقط. */
+  /** علامة قرار المؤلف (زرقاء) في نهاية الفقرة — لنسخة المراجعة فقط. */
   mark(unitId, note) {
     const paras = this.paragraphsOf(unitId);
     if (!paras.length) return { ok: false, reason: 'unit_not_found' };
@@ -247,7 +247,7 @@ class Doc {
  *  { id, type:'insertAfter', unitId, paragraphs:[{text, refUnitId?}] }
  *  { id, type:'insertBefore', unitId|null, paragraphs:[{text, refUnitId?}] }   (null = نهاية المستند)
  *  { id, type:'mark', unitId, note }               (نسخة المراجعة فقط)
- *  { id, type:'markBefore', unitId|null, note }    (فقرة ملاحظة صفراء — المراجعة فقط)
+ *  { id, type:'markBefore', unitId|null, note }    (فقرة ملاحظة زرقاء — المراجعة فقط)
  * يُطبَّق كل شيء على الوحدات الأصلية قبل أي إدراج، لذلك المعرفات تبقى صالحة.
  */
 export async function applyEdits(buf, ops, mode) {
