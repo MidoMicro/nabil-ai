@@ -1,7 +1,7 @@
 // نموذج الملاحظة والتسميات الموحدة (عربي/إنجليزي).
 import { excerptAround } from '../core/text.js';
 
-export const ENGINE_VERSION = 'engine-0.16.0';
+export const ENGINE_VERSION = 'engine-0.17.0';
 export const RULES_VERSION = 'rules-phase4-2026.11';
 
 export const STATUS = {

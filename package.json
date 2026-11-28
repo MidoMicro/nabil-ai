@@ -1,6 +1,6 @@
 {
   "name": "nabil-ai",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -20,6 +20,8 @@
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
     "pdf-lib": "^1.17.1",
     "playwright-core": "^1.65.1",
     "vite": "^8.4.0",

@@ -8,13 +8,14 @@ import { describeLimit } from './engine/guidelines.js';
 import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
 import { academicView, settingsView } from './ui/academic-view.js';
 import { privacyView } from './ui/privacy-view.js';
+import { brandMark } from './ui/brand.js';
 import { contextualCard, translateBanner } from './ui/contextual-view.js';
 import { citationMatchCard } from './ui/citation-match-view.js';
 import { numbersCard } from './ui/numbers-view.js';
 import { referenceCheckCard } from './ui/reference-check-view.js';
 import { compareView } from './ui/compare-view.js';
 
-const APP_VERSION = '0.16.0';
+const APP_VERSION = '0.17.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -38,7 +39,7 @@ function shell(...content) {
   const nav = (ico, label, onclick, active) => h('button', { class: `rail-btn ${active ? 'on' : ''}`, onclick, title: label, 'aria-label': label }, icon(ico, 22), h('span', {}, label));
   app.append(
     h('header', { class: 'topbar' },
-      h('a', { class: 'brand', href: '#home' }, h('span', { class: 'logo' }, 'N'), h('span', { class: 'brand-text' }, h('strong', {}, 'Nabil AI'), h('small', {}, t('appTagline')))),
+      h('a', { class: 'brand', href: '#home' }, brandMark(), h('span', { class: 'brand-text' }, h('strong', {}, 'Nabil AI'), h('small', {}, t('appTagline')))),
       h('div', { class: 'badges' },
         h('span', { class: 'badge badge-dev' }, t('devBadge')),
         h('span', { class: 'badge badge-safe', title: t('safeTitle') }, icon('shield', 14), t('safeBadge')),
