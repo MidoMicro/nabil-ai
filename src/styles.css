@@ -323,3 +323,7 @@ details[open].card summary::before { transform: rotate(90deg); }
 .edit-pair { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
 .small.warn { color: var(--warn); }
 @media (max-width: 700px) { .edit-pair { grid-template-columns: 1fr; } }
+
+/* شاشة أول استخدام: بطاقات البدء الثلاث */
+.start-card { text-align: inherit; width: 100%; font: inherit; cursor: pointer; background: var(--card, #fff); }
+.start-card .row { margin-bottom: 4px; }

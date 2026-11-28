@@ -7,13 +7,14 @@ import { STATUS, PRIORITY, FOLLOW, PATHS, METHOD, ARTICLE_TYPES, ENGINE_VERSION 
 import { describeLimit } from './engine/guidelines.js';
 import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
 import { academicView, settingsView } from './ui/academic-view.js';
+import { privacyView } from './ui/privacy-view.js';
 import { contextualCard, translateBanner } from './ui/contextual-view.js';
 import { citationMatchCard } from './ui/citation-match-view.js';
 import { numbersCard } from './ui/numbers-view.js';
 import { referenceCheckCard } from './ui/reference-check-view.js';
 import { compareView } from './ui/compare-view.js';
 
-const APP_VERSION = '0.14.0';
+const APP_VERSION = '0.15.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -52,6 +53,7 @@ function shell(...content) {
         nav('map', t('navGuide'), () => openGuide(), false),
         nav('sparkle', t('navAcademic'), () => go('#academic'), ui.view === 'academic'),
         nav('archive', t('navBackup'), () => go('#backup'), ui.view === 'backup'),
+        nav('shield', t('navPrivacy'), () => go('#privacy'), ui.view === 'privacy'),
         nav('gear', t('navSettings'), () => go('#settings'), ui.view === 'settings'),
         h('div', { class: 'rail-spacer' }),
         h('button', { class: 'rail-btn rail-lang', onclick: switchLang, title: t('langSwitchTitle'), lang: getLang() === 'ar' ? 'en' : 'ar' }, h('span', { class: 'lang-chip' }, t('langSwitchShort')), h('span', {}, t('langSwitch'))),
@@ -121,6 +123,23 @@ function closeGuide() {
 }
 
 // ================= الرئيسية =================
+/** شاشة أول استخدام: ثلاثة طرق واضحة للبدء بدل سطر «لا توجد مشاريع». */
+function firstRun() {
+  const card = (ico, title, sub, onclick, href) => h(href ? 'a' : 'button', { class: 'card card-link start-card', ...(href ? { href } : { onclick, type: 'button' }) },
+    h('div', { class: 'row gap' }, icon(ico, 20), h('strong', {}, title)),
+    h('div', { class: 'muted small', dir: 'auto' }, sub));
+  return h('div', {},
+    h('div', { class: 'empty' }, t('noProjects')),
+    h('h3', {}, t('firstTitle')),
+    h('p', { class: 'muted', dir: 'auto' }, t('firstLead')),
+    h('div', { class: 'grid' },
+      card('plus', t('firstA'), t('firstAsub'), null, '#new'),
+      card('flask', t('firstB'), t('firstBsub'), () => createDemo()),
+      card('shield', t('firstC'), t('firstCsub'), null, '#privacy'),
+    ),
+  );
+}
+
 async function viewHome() {
   ui.view = 'home';
   const persistent = await svc.db.ready();
@@ -136,6 +155,7 @@ async function viewHome() {
           h('button', { class: 'btn', onclick: () => createDemo() }, icon('flask', 18), t('tryDemo')),
           h('button', { class: 'btn btn-ghost', onclick: openGuide }, icon('map', 18), t('howItWorks')),
         ),
+        h('p', { class: 'muted small' }, icon('shield', 14), ' ', t('homePrivacy'), ' ', h('a', { href: '#privacy' }, t('homePrivacyLink'))),
       ),
       h('ol', { class: 'mini-flow', 'aria-hidden': 'true' }, t('steps').map(([title], i) => h('li', {}, h('span', { class: 'mini-num' }, String(i + 1)), h('span', { class: 'mini-ico' }, icon(STEP_ICONS[i], 18)), h('span', {}, title)))),
     ),
@@ -147,7 +167,7 @@ async function viewHome() {
           h('div', { class: 'muted small', dir: 'auto' }, `${tx(ARTICLE_TYPES[p.articleType])}${p.journal ? ' · ' + p.journal : ''}`),
           h('div', { class: 'muted small' }, `${t('updated')}: ${fmtDate(p.updatedAt)} · ${p.runIds.length} ${t('runs')}`),
         )))
-        : h('div', { class: 'empty' }, t('noProjects')),
+        : firstRun(),
     ),
   );
 }
@@ -609,6 +629,7 @@ async function render() {
     else if (name === 'backup') viewBackup();
     else if (name === 'academic') { ui.view = 'academic'; shell(academicView(route, () => go('#settings'))); }
     else if (name === 'settings') { ui.view = 'settings'; shell(settingsView(route)); }
+    else if (name === 'privacy') { ui.view = 'privacy'; shell(privacyView()); }
     else if (name.startsWith('p-')) {
       const id = name.slice(2);
       if (ui.lastProject !== id) { ui.lastProject = id; ui.runId = null; ui.open = null; ui.mode = 'results'; ui.prepId = null; ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }; }
