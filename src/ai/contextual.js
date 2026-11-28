@@ -247,10 +247,14 @@ export function verifyContextual(raw, map, packet, { lang = 'ar', existing = [],
     if (!title) reasons.push('no_title');
     const fact = str(it?.fact); const assessment = str(it?.assessment); const action = str(it?.action); const authorData = str(it?.authorData, 600);
     if (!fact) reasons.push('no_fact');
-    // ادعاء غياب لا يصح إلا إذا رأى النموذج المخطوطة كلها في طلب واحد.
-    // يُستثنى citation_needed: غياب علامة الاستشهاد يُرى في الجملة المقتبسة نفسها،
-    // فلا شأن له بما في الدفعات الأخرى. حجبه في 0.11.2 أضاع ملاحظة صحيحة على ANDV.
-    if ((parts > 1 || forbidAbsence) && cat !== 'citation_needed' && (claimsAbsence(fact) || claimsAbsence(title))) reasons.push('absence_claim_in_part');
+    // ادعاء الغياب الذي لا يصح على شريحة هو الادعاء بأن شيئًا غائب عن المخطوطة كلها،
+    // وفئته methods_gap وحدها. أما نقص علامة استشهاد أو جملة ناقصة أو صياغة ملتبسة
+    // فتُرى في النص المقتبس نفسه ولا شأن لها بالدفعات الأخرى.
+    // (0.11.2 حجب كل الفئات فأضاع ملاحظتين صحيحتين على ANDV: «جملة بلا مرجع» و«جملة ناقصة».)
+    // في تمريرة مخصصة (forbidAbsence) الحزمة جزء من المخطوطة بالتعريف، فكل ادعاء غياب ممنوع
+    // ما عدا نقص علامة الاستشهاد. أما في التحليل السياقي المقسّم فالممنوع هو methods_gap وحدها.
+    const absenceBlocked = forbidAbsence ? cat !== 'citation_needed' : parts > 1 && cat === 'methods_gap';
+    if (absenceBlocked && (claimsAbsence(fact) || claimsAbsence(title))) reasons.push('absence_claim_in_part');
     const status = ALLOWED_STATUS.has(it?.status) ? it.status : null;
     if (!status) reasons.push('bad_status');
     const priority = ALLOWED_PRIORITY.has(it?.priority) ? it.priority : 'medium';

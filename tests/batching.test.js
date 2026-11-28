@@ -161,7 +161,7 @@ describe('ادعاءات الغياب عند تعدد الدفعات', () => {
 });
 
 describe('استثناء ادعاء الاستشهاد الناقص من حجب الغياب', () => {
-  it('citation_needed تمر عند تعدد الدفعات، وmethods_gap تُحجب', async () => {
+  it('ما يُرى في النص المقتبس (استشهاد ناقص، جملة ناقصة) يمر، وmethods_gap وحدها تُحجب', async () => {
     const { verifyContextual, buildPacket, claimsAbsence } = await import('../src/ai/contextual.js');
     expect(claimsAbsence('The statement on the 42-day monitoring window has no citation marker.')).toBe(false);
     const map = { fileName: 'm.docx', version: 1, units: {
@@ -173,6 +173,11 @@ describe('استثناء ادعاء الاستشهاد الناقص من حجب 
       assessment: 'A reader would expect a source.', action: 'Add a citation.',
       evidence: [{ id: 'P1', quote: 'contacts are monitored for 42 days' }] };
     expect(verifyContextual({ findings: [{ ...base, category: 'citation_needed' }] }, map, pk, { lang: 'en', parts: 3 }).findings).toHaveLength(1);
+    // جملة ناقصة: نقص يُرى في المقتطف نفسه، لا في دفعة أخرى
+    const clar = verifyContextual({ findings: [{ ...base, category: 'clarity', status: 'needs_edit',
+      title: 'Incomplete sentence on isolation',
+      fact: 'The sentence on isolation of probable cases is incomplete and no outcome is stated.' }] }, map, pk, { lang: 'en', parts: 3 });
+    expect(clar.rejected.flatMap((r) => r.reasons)).not.toContain('absence_claim_in_part');
     const gap = verifyContextual({ findings: [{ ...base, category: 'methods_gap', fact: 'The manuscript does not mention the databases searched.' }] }, map, pk, { lang: 'en', parts: 3 });
     expect(gap.rejected[0].reasons).toContain('absence_claim_in_part');
   });
