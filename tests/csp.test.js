@@ -29,7 +29,8 @@ describe('CSP تسمح بما يطلبه الكود فعلًا', () => {
       for (const m of read(f).matchAll(/https:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)) hosts.add(m[1].toLowerCase());
     }
     // مضيفات ليست نداءات شبكية من الصفحة: معرّفات XML ومراجع نصية
-    const notFetched = new Set(['www.w3.org', 'schemas.openxmlformats.org', 'purl.org', 'doi.org', 'www.anthropic.com']);
+    // payhip.com: رابط تنقّل لصفحة الدفع (target=_blank)، لا نداء fetch — يحرسه اختبار مستقل أدناه
+    const notFetched = new Set(['www.w3.org', 'schemas.openxmlformats.org', 'purl.org', 'doi.org', 'www.anthropic.com', 'payhip.com']);
     const allowed = connect.split(/\s+/).filter(Boolean);
     const permits = (host) => allowed.some((a) => {
       if (!a.startsWith('https://')) return false;
@@ -55,6 +56,12 @@ describe('CSP تسمح بما يطلبه الكود فعلًا', () => {
   it('عنوان الخادم الافتراضي للحسابات مسموح في connect-src', async () => {
     const { DEFAULT_PROXY_URL } = await import('../src/net/firebase-config.js');
     expect(DEFAULT_PROXY_URL).toMatch(/^https:\/\/[a-z0-9.-]+\.workers\.dev$/);
+  });
+
+  it('payhip.com يظهر في ملف إعداد المتجر وحده، ولا يُستدعى بـ fetch في أي مكان', () => {
+    const files = walk('src').filter((f) => read(f).includes('payhip.com'));
+    expect(files.map((f) => f.replace(/\\/g, '/'))).toEqual(['src/net/store-config.js']);
+    for (const f of walk('src')) expect(read(f)).not.toMatch(/fetch\([^)]*CHECKOUT_BASE/);
   });
 
   it('Crossref مسموح به صراحةً', () => {

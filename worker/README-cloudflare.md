@@ -39,3 +39,14 @@
 - لا يُسجَّل نص المخطوطة.
 - الحد الشهري للصرف مضبوط في Claude Console (10 دولار) كحماية إضافية.
 - لإيقاف كل شيء فورًا: احذف `ANTHROPIC_API_KEY` من Cloudflare، أو عطّل المفتاح من Claude Console.
+
+
+**الدفع عبر Payhip (6ج):**
+| المتغير | النوع | القيمة |
+|---|---|---|
+| `PAYHIP_API_KEY` | Secret | من Payhip ← Settings ← Developer |
+| `PAYHIP_WEBHOOK_TOKEN` | Secret | نص عشوائي طويل (حروف وأرقام) — جزء من عنوان الإشعار |
+| `PAYHIP_PRODUCTS` | Text | JSON: `{"<product_key>": {"credits": 5}, "<key>": {"credits": 1, "offer": true}}` |
+
+عنوان الإشعار في Payhip ← Settings ← Developer ← Webhooks: `https://nabil-proxy.nabilai-app.workers.dev/v1/payhip/<PAYHIP_WEBHOOK_TOKEN>` مع حدثي `paid` و`refunded`.
+والواجهة تعرض الباقات من `src/net/store-config.js` (`PACKAGES`)؛ يجب أن تطابق `PAYHIP_PRODUCTS`.

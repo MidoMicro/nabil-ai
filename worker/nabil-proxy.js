@@ -10,6 +10,9 @@
 //   FIREBASE_PROJECT_ID (Text, اختياري) معرّف مشروع Firebase؛ يفعّل دخول المستخدمين بحساباتهم (الخطوة 6أ)
 //   ALLOWED_EMAILS     (Text, اختياري) إيميلات مسموح لها باستخدام الذكاء، مفصولة بفواصل
 //                                 (يُستخدم فقط إن لم تُربط قاعدة D1؛ مع D1 يحكم الرصيد لا القائمة)
+// Payhip (6ج): PAYHIP_API_KEY (Secret) · PAYHIP_WEBHOOK_TOKEN (Secret، نص عشوائي طويل) ·
+//   PAYHIP_PRODUCTS (Text، JSON): {"<product_key>": {"credits": 5}, "<key>": {"credits": 1, "offer": true}}
+//   عنوان الـ webhook في Payhip: https://<worker>/v1/payhip/<PAYHIP_WEBHOOK_TOKEN>
 // ربط D1 (6ب): Settings ← Bindings ← D1 database باسم المتغير DB. الجداول تُنشأ تلقائيًا عند أول طلب.
 //
 // لا يُسجَّل نص المخطوطة في أي سجل.
@@ -29,7 +32,7 @@ const CM_MAX_ITEMS = 400;
 const CM_MAX_CHARS = 28000;
 const AS_PROMPT_VERSION = 'assistant-1.0';
 const AUTH_VERSION = 'auth-1.1';
-const BILLING_VERSION = 'billing-1.0';
+const BILLING_VERSION = 'billing-1.1';
 const AS_MAX_CHARS = 34000;
 const AS_CHECKS = ['contextual', 'numbers', 'citation_match', 'reference_data', 'review', 'journal', 'package', 'compare', 'manual'];
 
@@ -283,6 +286,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, delta INTEGER NOT NULL, reason TEXT NOT NULL, ref TEXT, note TEXT, created_at TEXT NOT NULL)',
   'CREATE INDEX IF NOT EXISTS ledger_email ON ledger (email, id)',
   "CREATE TABLE IF NOT EXISTS slots (email TEXT NOT NULL, project_id TEXT NOT NULL, opened_at TEXT NOT NULL, expires_at TEXT NOT NULL, runs TEXT NOT NULL DEFAULT '[]', calls INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, project_id))",
+  'CREATE TABLE IF NOT EXISTS payments (txn_id TEXT PRIMARY KEY, email TEXT NOT NULL, credits INTEGER NOT NULL, price INTEGER, currency TEXT, items TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, refunded_at TEXT, refunded_credits INTEGER NOT NULL DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS usage_daily (email TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, day, kind))',
 ];
 const schemaDone = new WeakSet();
@@ -353,7 +357,7 @@ async function chargeAcademic(db, email) {
 async function meView(db, who) {
   const u = await getUser(db, who.email);
   const rows = (await db.prepare('SELECT * FROM slots WHERE email = ? AND expires_at > ? ORDER BY opened_at DESC LIMIT 50').bind(who.email, nowIso()).all()).results || [];
-  return { ok: true, role: who.role, email: who.email, billing: true, credits: u?.credits ?? 0, slots: rows.map(slotView), billingVersion: BILLING_VERSION };
+  return { ok: true, role: who.role, email: who.email, billing: true, credits: u?.credits ?? 0, offerUsed: !!u?.offer_used, slots: rows.map(slotView), billingVersion: BILLING_VERSION };
 }
 
 async function adminUsers(db, body) {
@@ -362,7 +366,8 @@ async function adminUsers(db, body) {
   const users = (await db.prepare('SELECT u.email, u.credits, u.offer_used, u.created_at, u.last_seen, (SELECT COUNT(*) FROM slots s WHERE s.email = u.email AND s.expires_at > ?) AS active_slots FROM users u WHERE u.email LIKE ? ORDER BY COALESCE(u.last_seen, u.created_at) DESC LIMIT 200')
     .bind(t, `%${q}%`).all()).results || [];
   const ledger = (await db.prepare('SELECT email, delta, reason, ref, note, created_at FROM ledger WHERE email LIKE ? ORDER BY id DESC LIMIT 100').bind(`%${q}%`).all()).results || [];
-  return { ok: true, users, ledger };
+  const payments = (await db.prepare('SELECT txn_id, email, credits, price, currency, items, status, created_at, refunded_credits FROM payments WHERE email LIKE ? ORDER BY created_at DESC LIMIT 50').bind(`%${q}%`).all()).results || [];
+  return { ok: true, users, ledger, payments };
 }
 
 async function adminGrant(db, body) {
@@ -378,6 +383,87 @@ async function adminGrant(db, body) {
   await db.prepare("INSERT INTO ledger (email, delta, reason, note, created_at) VALUES (?, ?, 'admin_grant', ?, ?)").bind(email, amount, note || null, t).run();
   const u = await getUser(db, email);
   return { ok: true, email, credits: u.credits };
+}
+
+// ───────── الدفع عبر Payhip (6ج) ─────────
+// Payhip يرسل إشعارًا (webhook) بعد كل دفع أو استرداد. الحماية على طبقتين لأن «التوقيع» عند Payhip
+// ثابت (SHA-256 لمفتاح الـ API، لا يرتبط بمحتوى الطلب): رمز سري في العنوان نفسه + التوقيع.
+// كل عملية تُسجَّل مرة واحدة بمعرّفها (إعادة الإرسال لا تضيف رصيدًا مرتين).
+async function sha256Hex(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function payhipProducts(env) {
+  try { const m = JSON.parse(env.PAYHIP_PRODUCTS || '{}'); return m && typeof m === 'object' ? m : {}; } catch { return {}; }
+}
+/** عدد المخطوطات لكل عنصر من عناصر الشراء، بمفتاح المنتج أو رقمه. */
+function creditsFor(items, products) {
+  let credits = 0; let offer = false; const unknown = [];
+  for (const it of Array.isArray(items) ? items : []) {
+    const p = products[it?.product_key] || products[String(it?.product_id)];
+    const q = Math.max(1, Math.min(100, parseInt(it?.quantity, 10) || 1));
+    if (!p || !Number.isInteger(p.credits) || p.credits <= 0) { unknown.push(String(it?.product_key || it?.product_id || '?').slice(0, 40)); continue; }
+    credits += p.credits * (p.offer ? 1 : q);
+    if (p.offer) offer = true;
+  }
+  return { credits, offer, unknown };
+}
+
+async function payhipWebhook(request, env, token) {
+  if (!env.PAYHIP_WEBHOOK_TOKEN || !env.PAYHIP_API_KEY || !env.DB) return json({ error: 'payments_not_configured' }, 501);
+  if (!safeEqual(token || '', env.PAYHIP_WEBHOOK_TOKEN)) return json({ error: 'not_found' }, 404);
+  let b;
+  try { b = await request.json(); } catch { return json({ error: 'bad_json' }, 400); }
+  if (!b || typeof b !== 'object') return json({ error: 'bad_json' }, 400);
+  const expected = await sha256Hex(env.PAYHIP_API_KEY);
+  if (!safeEqual(String(b.signature || '').toLowerCase(), expected)) return json({ error: 'bad_signature' }, 401);
+  const db = env.DB;
+  await ensureSchema(db);
+  const txn = typeof b.id === 'string' ? b.id.slice(0, 80) : '';
+  const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+  if (!txn || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json({ error: 'bad_payload' }, 400);
+  const t = nowIso();
+  const items = JSON.stringify((Array.isArray(b.items) ? b.items : []).slice(0, 20).map((i) => ({ key: i?.product_key, id: i?.product_id, name: String(i?.product_name || '').slice(0, 120), q: i?.quantity })));
+
+  if (b.type === 'paid') {
+    const { credits, offer, unknown } = creditsFor(b.items, payhipProducts(env));
+    const status = unknown.length ? (credits ? 'partial_unknown' : 'unknown_product') : 'credited';
+    const ins = await db.prepare('INSERT INTO payments (txn_id, email, credits, price, currency, items, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(txn_id) DO NOTHING')
+      .bind(txn, email, credits, Number.isFinite(b.price) ? b.price : null, String(b.currency || '').slice(0, 8), items, status, t).run();
+    if (!changes(ins)) return json({ ok: true, duplicate: true }); // إعادة إرسال للعملية نفسها
+    await db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?) ON CONFLICT(email) DO NOTHING').bind(email, t).run();
+    let note = unknown.length ? `منتج غير معرَّف: ${unknown.join(', ')}` : null;
+    if (offer) {
+      const u = await getUser(db, email);
+      if (u?.offer_used) note = [note, 'العرض الأول اشتُري مرة أخرى'].filter(Boolean).join(' · ');
+      await db.prepare('UPDATE users SET offer_used = 1 WHERE email = ?').bind(email).run();
+    }
+    if (credits > 0) await db.prepare('UPDATE users SET credits = credits + ? WHERE email = ?').bind(credits, email).run();
+    await db.prepare("INSERT INTO ledger (email, delta, reason, ref, note, created_at) VALUES (?, ?, 'payhip_paid', ?, ?, ?)").bind(email, credits, txn, note, t).run();
+    return json({ ok: true, credited: credits });
+  }
+
+  if (b.type === 'refunded') {
+    const pay = await db.prepare('SELECT * FROM payments WHERE txn_id = ?').bind(txn).first();
+    if (!pay) {
+      await db.prepare("INSERT INTO ledger (email, delta, reason, ref, note, created_at) VALUES (?, 0, 'payhip_refund', ?, 'استرداد لعملية غير مسجَّلة — راجعها', ?)").bind(email, txn, t).run();
+      return json({ ok: true, unknownTransaction: true });
+    }
+    const price = Number(pay.price) || 0;
+    const refunded = Number(b.amount_refunded);
+    const share = price > 0 && Number.isFinite(refunded) ? Math.min(1, refunded / price) : 1;
+    const target = Math.round(pay.credits * share); // إجمالي ما يجب سحبه حتى الآن
+    const more = Math.max(0, target - (pay.refunded_credits || 0));
+    if (!more) return json({ ok: true, duplicate: true });
+    const u = await getUser(db, pay.email);
+    const take = Math.min(more, u?.credits ?? 0); // ما صُرف في خانات مفتوحة لا يُسحب
+    await db.prepare('UPDATE payments SET refunded_at = ?, refunded_credits = refunded_credits + ?, status = ? WHERE txn_id = ?').bind(t, more, share >= 1 ? 'refunded' : 'partially_refunded', txn).run();
+    if (take > 0) await db.prepare('UPDATE users SET credits = credits - ? WHERE email = ? AND credits >= ?').bind(take, pay.email, take).run();
+    const note = take < more ? `استُرد ${more} وكان المتاح ${take} فقط (الباقي صُرف على مشاريع)` : null;
+    await db.prepare("INSERT INTO ledger (email, delta, reason, ref, note, created_at) VALUES (?, ?, 'payhip_refund', ?, ?, ?)").bind(pay.email, -take, txn, note, t).run();
+    return json({ ok: true, removed: take });
+  }
+  return json({ ok: true, ignored: String(b.type || '').slice(0, 40) });
 }
 
 function extractJson(text) {
@@ -396,8 +482,11 @@ export default {
 
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/health') {
-      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && (env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)), accounts: !!env.FIREBASE_PROJECT_ID, billing: !!env.DB, authVersion: AUTH_VERSION, billingVersion: BILLING_VERSION, promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION, assistantPromptVersion: AS_PROMPT_VERSION }, 200, h);
+      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && (env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)), accounts: !!env.FIREBASE_PROJECT_ID, billing: !!env.DB, payments: !!(env.PAYHIP_API_KEY && env.PAYHIP_WEBHOOK_TOKEN), authVersion: AUTH_VERSION, billingVersion: BILLING_VERSION, promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION, assistantPromptVersion: AS_PROMPT_VERSION }, 200, h);
     }
+    // إشعارات Payhip تأتي من خادمهم لا من المتصفح، فلا تمر بفحص الموقع (Origin)
+    const ph = url.pathname.match(/^\/v1\/payhip\/([A-Za-z0-9_-]{1,200})$/);
+    if (ph) return request.method === 'POST' ? payhipWebhook(request, env, ph[1]) : json({ error: 'not_found' }, 404);
     const isCtx = url.pathname === '/v1/contextual-review';
     const isTr = url.pathname === '/v1/translate-findings';
     const isRd = url.pathname === '/v1/reply-drafts';

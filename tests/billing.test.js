@@ -163,6 +163,6 @@ describe('بلا D1: السلوك القديم (ALLOWED_EMAILS) لم يتغير'
   });
   it('/health يعلن حالة الرصيد', async () => {
     const hl = await (await worker.fetch(new Request('https://w.test/health'), env)).json();
-    expect(hl).toMatchObject({ billing: true, billingVersion: 'billing-1.0' });
+    expect(hl).toMatchObject({ billing: true, billingVersion: 'billing-1.1' });
   });
 });

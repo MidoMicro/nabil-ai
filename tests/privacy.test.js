@@ -51,6 +51,12 @@ describe('صفحة الخصوصية تطابق الكود', () => {
     expect(privacy).toContain('Firebase Authentication verifies');
   });
 
+  it('الشراء عبر Payhip موصوف: لا نرى بيانات البطاقة، وما يصلنا وما نحفظه', () => {
+    expect(privacy).toContain('لا نرى بيانات بطاقتك');
+    expect(privacy).toContain('رقم العملية، وإيميل المشتري');
+    expect(privacy).toContain('we never see your card');
+  });
+
   it('لا تَعِد بعدم الاحتفاظ أو عدم التدريب', () => {
     expect(privacy).toContain('لا نَعِدك بعدم احتفاظ أو عدم تدريب');
     expect(privacy).toContain('We make no promise of no-retention or no-training');

@@ -14,7 +14,9 @@ const S = {
     granted: 'رصيد {e} الآن {n}.', search: 'بحث بالإيميل', refresh: 'تحديث',
     users: 'الحسابات', thEmail: 'الإيميل', thCredits: 'الرصيد', thActive: 'مشاريع برصيد مفتوح', thSeen: 'آخر دخول', none: 'لا توجد حسابات بعد.',
     ledger: 'الدفتر (آخر 100 حركة)', thWhen: 'التاريخ', thDelta: 'التغيير', thReason: 'السبب', thNote: 'ملاحظة',
-    reasons: { admin_grant: 'إضافة من المدير', slot_open: 'فتح رصيد لمشروع' },
+    reasons: { admin_grant: 'إضافة من المدير', slot_open: 'فتح رصيد لمشروع', payhip_paid: 'شراء عبر Payhip', payhip_refund: 'استرداد عبر Payhip' },
+    payments: 'المدفوعات (آخر 50)', thTxn: 'رقم العملية', thPrice: 'المبلغ', thStatus: 'الحالة', thItems: 'المنتجات',
+    pst: { credited: 'أُضيف الرصيد', unknown_product: 'منتج غير معرَّف — لم يُضف رصيد، راجعه', partial_unknown: 'جزء من المنتجات غير معرَّف — راجعه', refunded: 'مستردة', partially_refunded: 'مستردة جزئيًا' },
     errors: { bad_email: 'الإيميل غير صحيح.', bad_amount: 'العدد يجب أن يكون رقمًا صحيحًا غير الصفر (حتى 1000).', would_go_negative: 'التصحيح سيجعل الرصيد أقل من صفر.', admin_only: 'رمز المدير غير صحيح.', bad_access_code: 'رمز المدير غير صحيح.', billing_not_configured: 'قاعدة الرصيد (D1) غير مربوطة بالخادم بعد.', network: 'تعذر الاتصال بالخادم.', not_found: 'الخادم يحتاج تحديثًا ليدعم الرصيد.' },
   },
   en: {
@@ -24,7 +26,9 @@ const S = {
     granted: '{e} now has {n}.', search: 'Search by email', refresh: 'Refresh',
     users: 'Accounts', thEmail: 'Email', thCredits: 'Balance', thActive: 'Projects with open credit', thSeen: 'Last seen', none: 'No accounts yet.',
     ledger: 'Ledger (last 100 entries)', thWhen: 'Date', thDelta: 'Change', thReason: 'Reason', thNote: 'Note',
-    reasons: { admin_grant: 'Admin grant', slot_open: 'Credit opened for a project' },
+    reasons: { admin_grant: 'Admin grant', slot_open: 'Credit opened for a project', payhip_paid: 'Payhip purchase', payhip_refund: 'Payhip refund' },
+    payments: 'Payments (last 50)', thTxn: 'Transaction', thPrice: 'Amount', thStatus: 'Status', thItems: 'Products',
+    pst: { credited: 'Credits added', unknown_product: 'Unknown product — no credits added, review it', partial_unknown: 'Some products unknown — review it', refunded: 'Refunded', partially_refunded: 'Partially refunded' },
     errors: { bad_email: 'Invalid email.', bad_amount: 'Amount must be a non-zero whole number (up to 1000).', would_go_negative: 'This correction would take the balance below zero.', admin_only: 'Wrong admin code.', bad_access_code: 'Wrong admin code.', billing_not_configured: 'The credits database (D1) is not bound to the proxy yet.', network: 'Could not reach the proxy.', not_found: 'The proxy needs an update to support credits.' },
   },
 };
@@ -51,6 +55,16 @@ export function adminView() {
           h('tbody', {}, ...d.users.map((u) => h('tr', {},
             h('td', { dir: 'ltr' }, h('button', { class: 'linkbtn', onclick: () => { email.value = u.email; amount.focus(); } }, u.email)),
             h('td', {}, String(u.credits)), h('td', {}, String(u.active_slots)), h('td', {}, when(u.last_seen || u.created_at)))))) : h('p', { class: 'muted' }, A('none')),
+        (d.payments || []).length ? h('h2', {}, A('payments')) : null,
+        (d.payments || []).length ? h('table', { class: 'track-table' },
+          h('thead', {}, h('tr', {}, h('th', {}, A('thWhen')), h('th', {}, A('thEmail')), h('th', {}, A('thItems')), h('th', {}, A('thPrice')), h('th', {}, A('thCredits')), h('th', {}, A('thStatus')), h('th', {}, A('thTxn')))),
+          h('tbody', {}, ...d.payments.map((x) => {
+            let items = []; try { items = JSON.parse(x.items || '[]'); } catch { /* */ }
+            return h('tr', {},
+              h('td', {}, when(x.created_at)), h('td', { dir: 'ltr' }, x.email), h('td', {}, items.map((i) => `${i.name || i.key} ×${i.q || 1}`).join('، ')),
+              h('td', {}, ltr(x.price != null ? `${(x.price / 100).toFixed(2)} ${x.currency || ''}` : '—')), h('td', {}, String(x.credits)),
+              h('td', {}, A('pst')[x.status] || x.status), h('td', { dir: 'ltr' }, x.txn_id));
+          }))) : null,
         h('h2', {}, A('ledger')),
         h('table', { class: 'track-table' },
           h('thead', {}, h('tr', {}, h('th', {}, A('thWhen')), h('th', {}, A('thEmail')), h('th', {}, A('thDelta')), h('th', {}, A('thReason')), h('th', {}, A('thNote')))),

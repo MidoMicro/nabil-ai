@@ -8,6 +8,7 @@ import { authHeaders } from '../net/auth-headers.js';
 import { setSlotConfirm, fetchMe, forgetSlots } from '../net/billing.js';
 import { idToken } from '../net/account.js';
 import { listProjects } from './service.js';
+import { PACKAGES, CHECKOUT_BASE, storeEnabled } from '../net/store-config.js';
 import { runAcademic, demoProvider, proxyProvider, assemble, countWords, disclosureDraft } from '../ai/academic.js';
 
 const SKEY = 'nabil-ai-settings';
@@ -51,6 +52,8 @@ const S = {
     slotFree: 'الفحوص البرمجية (من غير ذكاء اصطناعي) مجانية دائمًا ولا تخصم شيئًا.', slotOk: 'موافق، اخصم مخطوطة', slotCancel: 'إلغاء',
     acCredits: 'رصيدك: {n} مخطوطة', acSlots: 'مشاريع لها رصيد مفتوح', acSlotLine: '{name} — التشغيلات {r} من {rm} · المساعد {a} من {am} · ينتهي {d}', acUnknownProject: 'مشروع على جهاز آخر', acNoSlots: 'لا يوجد مشروع برصيد مفتوح.', acLoading: 'جارٍ تحميل الرصيد…',
     acCreditsHint: 'رصيد المخطوطة يُخصم عند أول فحص بالذكاء الاصطناعي في المشروع، بعد تأكيدك.', adminOpen: 'إدارة الرصيد',
+    buyTitle: 'اشترِ رصيد', buySameEmail: 'مهم: ادفع في Payhip بنفس الإيميل ({e}). الرصيد يُضاف للإيميل الذي تدفع به.', buyAfter: 'بعد الدفع اضغط «تحديث الرصيد»؛ الإضافة تلقائية وتأخذ عادة أقل من دقيقة.',
+    buyPkg: '{n} مخطوطة — {p}', buyOffer: 'أول مخطوطة — {p} (مرة واحدة لكل حساب)', buyRefresh: 'تحديث الرصيد', buyOpens: 'تفتح صفحة الدفع في Payhip في نافذة جديدة؛ لا يرى Nabil AI بيانات بطاقتك.',
     acTitle: 'حسابك', acIntro: 'ادخل بحساب Google أو برابط يصلك على الإيميل. الحساب للهوية فقط: مخطوطاتك وتقاريرك تبقى محفوظة على هذا المتصفح ولا تُرفع إلى أي خادم.',
     acGoogle: 'الدخول بحساب Google', acEmail: 'أو اكتب إيميلك', acEmailPh: 'name@university.edu', acSend: 'أرسل رابط الدخول',
     acSent: 'أرسلنا رابط الدخول إلى {e}. افتحه من هذا المتصفح نفسه. لو لم تجده، انظر في الرسائل غير المرغوب فيها (Spam).',
@@ -88,6 +91,8 @@ const S = {
     slotFree: 'Programmatic checks (without AI) are always free and use no credit.', slotOk: 'OK, use one credit', slotCancel: 'Cancel',
     acCredits: 'Your balance: {n} manuscript(s)', acSlots: 'Projects with an open credit', acSlotLine: '{name} — runs {r} of {rm} · assistant {a} of {am} · expires {d}', acUnknownProject: 'Project on another device', acNoSlots: 'No project has an open credit.', acLoading: 'Loading balance…',
     acCreditsHint: 'A manuscript credit is used at the first AI check in a project, after you confirm.', adminOpen: 'Manage credits',
+    buyTitle: 'Buy credits', buySameEmail: 'Important: pay on Payhip with the same email ({e}). Credits go to the email you pay with.', buyAfter: 'After paying, press “Refresh balance”; credits are added automatically, usually within a minute.',
+    buyPkg: '{n} manuscript(s) — {p}', buyOffer: 'First manuscript — {p} (once per account)', buyRefresh: 'Refresh balance', buyOpens: 'Payhip’s checkout opens in a new tab; Nabil AI never sees your card details.',
     acTitle: 'Your account', acIntro: 'Sign in with Google or with a link sent to your email. The account is for identity only: your manuscripts and reports stay in this browser and are never uploaded to any server.',
     acGoogle: 'Sign in with Google', acEmail: 'Or enter your email', acEmailPh: 'name@university.edu', acSend: 'Send sign-in link',
     acSent: 'We sent a sign-in link to {e}. Open it in this same browser. If you cannot find it, check your spam folder.',
@@ -234,6 +239,18 @@ function disclosureBlock() {
   );
 }
 
+export function buyBox(me, box) {
+  const pk = PACKAGES.filter((x) => !(x.offer && me.offerUsed));
+  return h('div', { class: 'buy' },
+    h('p', { class: 'small' }, h('strong', {}, A('buyTitle'))),
+    h('div', { class: 'alert alert-warn small' }, A('buySameEmail', { e: `\u2066${me.email}\u2069` })),
+    h('div', { class: 'row gap wrap' }, ...pk.map((x) => h('a', { class: x.offer ? 'btn btn-primary btn-sm' : 'btn btn-sm', href: CHECKOUT_BASE + encodeURIComponent(x.key), target: '_blank', rel: 'noopener noreferrer' },
+      x.offer ? A('buyOffer', { p: x.price }) : A('buyPkg', { n: x.credits, p: x.price })))),
+    h('p', { class: 'muted small' }, A('buyOpens'), ' ', A('buyAfter')),
+    h('button', { class: 'btn btn-sm', onclick: () => box.replaceWith(creditsBox()) }, A('buyRefresh')),
+  );
+}
+
 function creditsBox() {
   const box = h('div', { class: 'muted small' }, A('acLoading'));
   (async () => {
@@ -249,6 +266,7 @@ function creditsBox() {
         h('p', {}, h('strong', {}, A('acCredits', { n: me.credits }))),
         h('p', { class: 'muted small' }, A('acCreditsHint')),
         h('p', { class: 'small' }, h('strong', {}, A('acSlots'))),
+        storeEnabled() && buyBox(me, box),
         me.slots.length ? h('ul', { class: 'small' }, ...me.slots.map((x) => h('li', {}, A('acSlotLine', { name: names.get(x.projectId) || A('acUnknownProject'), r: x.runsUsed, rm: x.runsMax, a: x.assistant, am: x.assistantMax, d: new Date(x.expiresAt).toLocaleDateString(getLang() === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB') })))) : h('p', { class: 'muted small' }, A('acNoSlots')),
       );
     } catch (e) { clear(box); box.append(h('span', { class: 'small' }, A('errors')[e.code] || A('testFail'))); }
