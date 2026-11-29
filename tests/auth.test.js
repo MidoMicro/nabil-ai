@@ -1,49 +1,20 @@
 // الخطوة 6أ: الدخول بحساب Firebase. الخادم الوسيط يتحقق من رمز الدخول بنفسه (التوقيع، المشروع، الجهة،
 // الصلاحية، الإيميل الموثّق، وقائمة الإيميلات المسموحة) — لا يثق بأي شيء يقوله المتصفح عن هوية المستخدم.
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import worker from '../worker/nabil-proxy.js';
 import { authHeaders } from '../src/net/auth-headers.js';
 
-const PROJECT = 'nabil-ai-test';
-const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+import { PROJECT, b64url, published, stats, makeKey, token, installFetch } from './helpers/firebase-token.js';
 const ORIGIN = 'https://nabilai.app';
 const env = { ANTHROPIC_API_KEY: 'k', ACCESS_CODE: 'owner-code', ALLOWED_ORIGINS: ORIGIN, FIREBASE_PROJECT_ID: PROJECT, ALLOWED_EMAILS: 'Tester@Uni.edu, other@x.org' };
-
-const b64url = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const keys = {};
-const published = [];
-let jwksCalls = 0;
-
-async function makeKey(kid) {
-  const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
-  const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
-  keys[kid] = pair.privateKey;
-  return { kid, kty: 'RSA', alg: 'RS256', use: 'sig', n: jwk.n, e: jwk.e };
-}
-
-async function token(claims = {}, { kid = 'k1', alg = 'RS256' } = {}) {
-  const now = Math.floor(Date.now() / 1000);
-  const body = { iss: `https://securetoken.google.com/${PROJECT}`, aud: PROJECT, sub: 'uid-123', iat: now - 10, auth_time: now - 10, exp: now + 3600, email: 'tester@uni.edu', email_verified: true, ...claims };
-  const head = b64url(JSON.stringify({ alg, kid, typ: 'JWT' }));
-  const pay = b64url(JSON.stringify(body));
-  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys[kid], new TextEncoder().encode(`${head}.${pay}`));
-  return `${head}.${pay}.${b64url(sig)}`;
-}
 
 const call = (headers, path = '/v1/whoami', e = env) => worker.fetch(new Request(`https://w.test${path}`, { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...headers }, body: '{}' }), e)
   .then(async (r) => ({ status: r.status, body: await r.json(), headers: r.headers }));
 const bearer = (t) => ({ Authorization: `Bearer ${t}` });
 
-const realFetch = globalThis.fetch;
-beforeAll(async () => {
-  published.push(await makeKey('k1'));
-  globalThis.fetch = vi.fn(async (url, init) => {
-    if (String(url) === JWKS_URL) { jwksCalls++; return new Response(JSON.stringify({ keys: [...published] }), { headers: { 'cache-control': 'public, max-age=20000' } }); }
-    if (String(url).startsWith('https://api.anthropic.com')) throw new Error('لا يجب أن يصل أي طلب للنموذج في اختبارات الدخول');
-    return realFetch(url, init);
-  });
-});
-afterAll(() => { globalThis.fetch = realFetch; });
+let fx;
+beforeAll(async () => { fx = await installFetch(); });
+afterAll(() => fx.restore());
 
 describe('الخادم الوسيط: التحقق من رمز Firebase', () => {
   it('رمز صالح لإيميل مسموح ⟵ whoami يرجع user بالإيميل (وحالة الأحرف لا تهم)', async () => {
@@ -80,11 +51,11 @@ describe('الخادم الوسيط: التحقق من رمز Firebase', () => {
 
   it('مفتاح جديد من Google (تدوير) ⟵ يُعاد جلب المفاتيح مرة ويقبل الرمز', async () => {
     await call(bearer(await token())); // المفاتيح في الذاكرة
-    const before = jwksCalls;
+    const before = stats.jwksCalls;
     published.push(await makeKey('k2'));
     const r = await call(bearer(await token({}, { kid: 'k2' })));
     expect(r.body.role).toBe('user');
-    expect(jwksCalls).toBe(before + 1);
+    expect(stats.jwksCalls).toBe(before + 1);
   });
 
   it('بلا رمز ⟵ sign_in_required؛ ورمز المالك ⟵ admin؛ ورمز مالك خاطئ ⟵ bad_access_code', async () => {
@@ -103,7 +74,7 @@ describe('الخادم الوسيط: التحقق من رمز Firebase', () => {
     const pre = await worker.fetch(new Request('https://w.test/v1/whoami', { method: 'OPTIONS', headers: { Origin: ORIGIN } }), env);
     expect(pre.headers.get('Access-Control-Allow-Headers')).toContain('Authorization');
     const hl = await (await worker.fetch(new Request('https://w.test/health', { headers: { Origin: ORIGIN } }), env)).json();
-    expect(hl).toMatchObject({ configured: true, accounts: true, authVersion: 'auth-1.0' });
+    expect(hl).toMatchObject({ configured: true, accounts: true, authVersion: 'auth-1.1' });
   });
 
   it('رمز صالح من موقع غير مسموح ⟵ origin_not_allowed قبل أي تحقق', async () => {

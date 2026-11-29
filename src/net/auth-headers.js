@@ -1,9 +1,15 @@
 // رأس الهوية لكل طلب إلى الخادم الوسيط: رمز المالك إن كُتب (مدير)، وإلا رمز الحساب المسجَّل.
 // مصدر واحد لكل الفحوص، فلا يفترق فحص عن آخر في طريقة الدخول.
+// مع الحساب: إن كان الطلب داخل مشروع، تُضمن خانة الرصيد أولًا ويُرسل معرّف المشروع والتشغيل ليحتسبهما الخادم.
 import { idToken } from './account.js';
+import { aiContext, ensureSlot } from './billing.js';
 
 export async function authHeaders(accessCode) {
   if (accessCode) return { 'X-Nabil-Access': accessCode };
   const t = await idToken();
-  return t ? { Authorization: `Bearer ${t}` } : {};
+  if (!t) return {};
+  const c = aiContext();
+  if (!c?.projectId) return { Authorization: `Bearer ${t}` };
+  await ensureSlot(c.projectId, t);
+  return { Authorization: `Bearer ${t}`, 'X-Nabil-Project': c.projectId, 'X-Nabil-Run': c.runId || 'run_none' };
 }

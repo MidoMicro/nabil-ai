@@ -6,7 +6,8 @@ import { icon } from './ui/icons.js';
 import { STATUS, PRIORITY, FOLLOW, PATHS, METHOD, ARTICLE_TYPES, ENGINE_VERSION } from './engine/model.js';
 import { describeLimit } from './engine/guidelines.js';
 import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
-import { academicView, settingsView } from './ui/academic-view.js';
+import { academicView, settingsView, installSlotConfirm } from './ui/academic-view.js';
+import { adminView } from './ui/admin-view.js';
 import { privacyView } from './ui/privacy-view.js';
 import { brandMark } from './ui/brand.js';
 import { contextualCard, translateBanner } from './ui/contextual-view.js';
@@ -18,7 +19,7 @@ import { assistantCard } from './ui/assistant-view.js';
 import { accountsEnabled } from './net/firebase-config.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.20.1';
+const APP_VERSION = '0.21.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -646,6 +647,7 @@ async function render() {
     else if (name === 'academic') { ui.view = 'academic'; shell(academicView(route, () => go('#settings'))); }
     else if (name === 'settings') { ui.view = 'settings'; shell(settingsView(route)); }
     else if (name === 'privacy') { ui.view = 'privacy'; shell(privacyView()); }
+    else if (name === 'admin') { ui.view = 'settings'; shell(adminView()); }
     else if (name.startsWith('p-')) {
       const id = name.slice(2);
       if (ui.lastProject !== id) { ui.lastProject = id; ui.runId = null; ui.open = null; ui.mode = 'results'; ui.prepId = null; ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }; }
@@ -664,5 +666,6 @@ if (accountsEnabled()) {
   if (cachedAccount() || /[?&](oobCode|apiKey)=/.test(location.search)) initAccount().catch((e) => console.error('account', e?.code || e));
 }
 
+installSlotConfirm();
 ui.keepScroll = false;
 route().then(() => { if (lsGet(GUIDE_KEY) == null) openGuide(); });

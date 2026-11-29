@@ -30,13 +30,16 @@ describe('صفحة الخصوصية تطابق الكود', () => {
       crossref: ['Crossref'],
       assistant: ['المساعد (أسئلة عن النتائج)', 'لا المخطوطة كاملة'],
       whoami: ['الحساب والدخول', 'يرسل هذا الرمز وحده بلا أي نص'],
+      me: ['٤ج. الرصيد', 'ورصيدك'],
+      slot: ['معرّفه العشوائي', 'لا يُحفظ هناك أي نص من المخطوطة'],
+      admin: ['صاحب الموقع وحده برمز المدير'],
     };
     for (const e of endpoints) {
       expect(mapped[e], `مسار جديد بلا وصف في صفحة الخصوصية: ${e}`).toBeTruthy();
       for (const needle of mapped[e]) expect(privacy).toContain(needle);
     }
     // لا مسار شبكي خارج القائمة المعروفة
-    expect([...endpoints].sort()).toEqual(['academic-style', 'assistant', 'citation-match', 'contextual-review', 'crossref', 'reply-drafts', 'translate-findings', 'whoami']);
+    expect([...endpoints].sort()).toEqual(['academic-style', 'assistant', 'citation-match', 'contextual-review', 'crossref', 'reply-drafts', 'translate-findings', 'whoami', 'me', 'slot', 'admin'].sort());
   });
 
   it('الدخول عبر Firebase موصوف: ما يصل Google، وما يصل الخادم، وأن الحساب لا يمس الملفات', () => {

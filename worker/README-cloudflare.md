@@ -19,7 +19,9 @@
 | `ANTHROPIC_API_KEY` | **Secret** | مفتاح Claude API — يُنشأ من console.anthropic.com ويُلصق هنا مباشرة |
 | `MODEL` | Text (اختياري) | `claude-sonnet-5-5` |
 | `FIREBASE_PROJECT_ID` | Text (اختياري، 6أ) | معرّف مشروع Firebase (`projectId`). يفعّل دخول المستخدمين بحساباتهم. |
-| `ALLOWED_EMAILS` | Text (اختياري، 6أ) | إيميلات مسموح لها بالذكاء، مفصولة بفواصل. مؤقت حتى نظام الرصيد (6ب). |
+| `ALLOWED_EMAILS` | Text (اختياري، 6أ) | إيميلات مسموح لها بالذكاء، مفصولة بفواصل. **يُتجاهل إذا رُبطت قاعدة D1** (6ب). |
+
+**الرصيد (6ب):** أنشئ قاعدة D1 (Storage & Databases ← D1 ← Create، الاسم `nabil-credits`)، ثم في الـWorker: Settings ← Bindings ← Add ← D1 database، اسم المتغير **`DB`**، واختر القاعدة. الجداول تُنشأ تلقائيًا عند أول طلب. الإدارة من صفحة `#admin` في الموقع برمز المدير.
 
 ثم **Deploy**.
 

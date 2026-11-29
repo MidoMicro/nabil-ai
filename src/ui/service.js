@@ -1,4 +1,5 @@
 // منطق المشاريع: إنشاء، رفع إصدارات، تشغيل، متابعة. مصدر الحقيقة هو قاعدة البيانات المحلية لا واجهة العرض.
+import { withAiContext } from '../net/billing.js';
 import * as db from '../store/db.js';
 import { sha256Hex, uid } from '../core/text.js';
 import { sniffType, checkSize, FileRejected } from '../readers/guard.js';
@@ -338,7 +339,10 @@ export async function contextualPreview(projectId, runId) {
  * يشغّل التحليل السياقي على نفس إصدار المخطوطة المرتبط بالتشغيل، ويضيف الملاحظات الموثقة فقط إلى التشغيل.
  * أي تشغيل سابق للتحليل السياقي على نفس التشغيل يُستبدل.
  */
-export async function runContextualFor(projectId, runId, { provider, lang, demo, onProgress = null }) {
+export function runContextualFor(projectId, runId, opts) {
+  return withAiContext(projectId, runId, () => _runContextualFor(projectId, runId, opts));
+}
+async function _runContextualFor(projectId, runId, {provider, lang, demo, onProgress = null}) {
   const p = await getProject(projectId);
   const run = await db.get('runs', runId);
   const map = await manuscriptMapFor(p, run);
@@ -394,7 +398,10 @@ export async function numbersPreview(projectId, runId) {
  * تمريرة الأرقام: طلب واحد يحمل الجمل الحاملة لأرقام من المخطوطة كلها، لفحص
  * الاتساق العددي الذي لا تراه دفعة واحدة في التحليل السياقي المقسّم.
  */
-export async function runNumbersFor(projectId, runId, { provider, lang, demo }) {
+export function runNumbersFor(projectId, runId, opts) {
+  return withAiContext(projectId, runId, () => _runNumbersFor(projectId, runId, opts));
+}
+async function _runNumbersFor(projectId, runId, {provider, lang, demo}) {
   const p = await getProject(projectId);
   const run = await db.get('runs', runId);
   const map = await manuscriptMapFor(p, run);
@@ -435,7 +442,10 @@ export async function runNumbersFor(projectId, runId, { provider, lang, demo }) 
 }
 
 /** ترجمة ملاحظات التحليل السياقي للغة أخرى عند الطلب، وحفظها مع التشغيل (تُدفع مرة واحدة). */
-export async function translateContextualFor(projectId, runId, { provider, target }) {
+export function translateContextualFor(projectId, runId, opts) {
+  return withAiContext(projectId, runId, () => _translateContextualFor(projectId, runId, opts));
+}
+async function _translateContextualFor(projectId, runId, {provider, target}) {
   const run = await db.get('runs', runId);
   const r = await translateFindings({ findings: run.findings, target, provider });
   const fresh = await db.get('runs', runId);
@@ -524,7 +534,10 @@ export async function replyPreview(projectId, runId) {
   return { items: pk.items.length, paragraphs: pk.items.reduce((n, x) => n + x.context.length, 0), chars: pk.chars, omitted: pk.omitted };
 }
 
-export async function draftRepliesFor(projectId, runId, { provider, lang, demo, replyLang = 'auto' }) {
+export function draftRepliesFor(projectId, runId, opts) {
+  return withAiContext(projectId, runId, () => _draftRepliesFor(projectId, runId, opts));
+}
+async function _draftRepliesFor(projectId, runId, {provider, lang, demo, replyLang = 'auto'}) {
   const p = await getProject(projectId); const run = await db.get('runs', runId);
   const { A, B } = await compareMaps(p, run);
   const r = await runReplyDrafts({ rows: run.compare.rows, A, B, provider, lang, replyLang });
@@ -555,7 +568,10 @@ export async function citationMatchPreview(projectId, runId) {
  * فحص تطابق الاستشهاد مع المرجع. لا يُنتج حالة «مطابق» أبدًا: كل ملاحظة «يحتاج تحققًا».
  * أي تشغيل سابق لهذا الفحص على نفس التشغيل يُستبدل.
  */
-export async function runCitationMatchFor(projectId, runId, { provider, lang, demo, onProgress = null }) {
+export function runCitationMatchFor(projectId, runId, opts) {
+  return withAiContext(projectId, runId, () => _runCitationMatchFor(projectId, runId, opts));
+}
+async function _runCitationMatchFor(projectId, runId, {provider, lang, demo, onProgress = null}) {
   const p = await getProject(projectId);
   const run = await db.get('runs', runId);
   const map = await manuscriptMapFor(p, run);
@@ -667,14 +683,17 @@ export async function runReferenceCheckFor(projectId, runId, { onProgress = null
 // المحادثة قراءة فقط: لا تغيّر ملاحظة ولا ملفًا. تُحفظ مع التشغيل وتُحذف مع المشروع.
 // السقف لكل مشروع ويُفحص قبل أي طلب، فبلوغه يوقف الإرسال بلا أي اتصال بالخادم.
 
-const NO_SPEND = new Set(['network', 'bad_access_code', 'sign_in_required', 'not_enabled', 'token_expired', 'bad_token', 'email_not_verified', 'auth_unavailable', 'auth_not_configured', 'origin_not_allowed', 'not_configured', 'empty_question', 'question_too_long']);
+const NO_SPEND = new Set(['network', 'slot_declined', 'no_credits', 'slot_required', 'slot_expired', 'slot_runs_exhausted', 'slot_calls_exhausted', 'assistant_cap', 'daily_cap', 'billing_unavailable', 'busy', 'bad_access_code', 'sign_in_required', 'not_enabled', 'token_expired', 'bad_token', 'email_not_verified', 'auth_unavailable', 'auth_not_configured', 'origin_not_allowed', 'not_configured', 'empty_question', 'question_too_long']);
 
 export function assistantUsage(p) {
   const used = p?.assistant?.used || 0;
   return { used, cap: ASSISTANT_CAP, left: Math.max(0, ASSISTANT_CAP - used) };
 }
 
-export async function askAssistant(projectId, runId, { question, provider, lang = null, demo = false }) {
+export function askAssistant(projectId, runId, opts) {
+  return withAiContext(projectId, runId, () => _askAssistant(projectId, runId, opts));
+}
+async function _askAssistant(projectId, runId, {question, provider, lang = null, demo = false}) {
   const p = await getProject(projectId);
   if (assistantUsage(p).left <= 0) throw Object.assign(new Error('cap_reached'), { code: 'cap_reached' });
   const run = await db.get('runs', runId);

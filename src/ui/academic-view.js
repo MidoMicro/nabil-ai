@@ -5,6 +5,9 @@ import { icon } from './icons.js';
 import { accountsEnabled, DEFAULT_PROXY_URL } from '../net/firebase-config.js';
 import { cachedAccount, signInWithGoogle, sendEmailLink, signOutAccount, initAccount } from '../net/account.js';
 import { authHeaders } from '../net/auth-headers.js';
+import { setSlotConfirm, fetchMe, forgetSlots } from '../net/billing.js';
+import { idToken } from '../net/account.js';
+import { listProjects } from './service.js';
 import { runAcademic, demoProvider, proxyProvider, assemble, countWords, disclosureDraft } from '../ai/academic.js';
 
 const SKEY = 'nabil-ai-settings';
@@ -38,17 +41,22 @@ const S = {
     honest: 'الهدف وضوح ودقة الصياغة، وليس إخفاء استخدام الذكاء الاصطناعي. كثير من المجلات تشترط الإفصاح عنه.',
     consentTitle: 'قبل إرسال النص', consentBody: 'سيُرسل النص الذي اخترته فقط إلى خدمة Claude API من Anthropic عبر خادمك الوسيط، لاقتراح صياغة. تنطبق سياسة المزود في الاحتفاظ بالبيانات واستخدامها. لا ترسل بيانات مرضى أو معلومات تعريفية.',
     consentOk: 'موافق، أرسل', consentCancel: 'إلغاء',
-    errors: { bad_access_code: 'رمز الدخول غير صحيح.', origin_not_allowed: 'هذا الموقع غير مسموح في إعدادات الخادم الوسيط.', not_configured: 'الخادم الوسيط لم يُضبط بعد (المفتاح أو الرمز).', too_long: 'النص أطول من المسموح.', rate_limited: 'ضغط مؤقت على الخدمة؛ حاول بعد قليل.', upstream_auth: 'مفتاح Claude API غير صالح في الخادم الوسيط.', upstream_bad_request: 'رفض Claude API الطلب.', model_output_invalid: 'رد النموذج غير صالح؛ أعد المحاولة.', network: 'تعذر الاتصال بالخادم الوسيط.', sign_in_required: 'سجّل الدخول بحسابك من «الإعدادات» أولًا.', not_enabled: 'حسابك مسجَّل، لكن الذكاء الاصطناعي لم يُفعَّل له بعد.', token_expired: 'انتهت جلسة الدخول؛ أعد المحاولة.', bad_token: 'تعذر التحقق من الدخول؛ اخرج وادخل مرة أخرى.', email_not_verified: 'الإيميل غير مؤكَّد في حسابك.', auth_unavailable: 'تعذر التحقق من الدخول الآن؛ حاول بعد قليل.', auth_not_configured: 'الخادم الوسيط لم يُضبط لدخول الحسابات بعد.' },
+    errors: { bad_access_code: 'رمز الدخول غير صحيح.', origin_not_allowed: 'هذا الموقع غير مسموح في إعدادات الخادم الوسيط.', not_configured: 'الخادم الوسيط لم يُضبط بعد (المفتاح أو الرمز).', too_long: 'النص أطول من المسموح.', rate_limited: 'ضغط مؤقت على الخدمة؛ حاول بعد قليل.', upstream_auth: 'مفتاح Claude API غير صالح في الخادم الوسيط.', upstream_bad_request: 'رفض Claude API الطلب.', model_output_invalid: 'رد النموذج غير صالح؛ أعد المحاولة.', network: 'تعذر الاتصال بالخادم الوسيط.', sign_in_required: 'سجّل الدخول بحسابك من «الإعدادات» أولًا.', not_enabled: 'حسابك مسجَّل، لكن الذكاء الاصطناعي لم يُفعَّل له بعد.', token_expired: 'انتهت جلسة الدخول؛ أعد المحاولة.', bad_token: 'تعذر التحقق من الدخول؛ اخرج وادخل مرة أخرى.', email_not_verified: 'الإيميل غير مؤكَّد في حسابك.', auth_unavailable: 'تعذر التحقق من الدخول الآن؛ حاول بعد قليل.', auth_not_configured: 'الخادم الوسيط لم يُضبط لدخول الحسابات بعد.', slot_declined: 'لم يُخصم شيء: ألغيت قبل فتح رصيد للمشروع.', no_credits: 'رصيدك من المخطوطات صفر. تواصل مع صاحب الموقع لإضافة رصيد.', slot_required: 'هذا المشروع ليس له رصيد مفتوح؛ أعد المحاولة ليُطلب منك التأكيد.', slot_expired: 'انتهت مدة رصيد هذا المشروع (60 يومًا). فتح رصيد جديد يخصم مخطوطة.', slot_runs_exhausted: 'استُهلكت التشغيلات الأربعة المتاحة لهذا المشروع. أعد استخدام تشغيل سابق أو افتح مشروعًا جديدًا.', slot_calls_exhausted: 'بلغ هذا المشروع الحد الأقصى لطلبات الذكاء.', assistant_cap: 'استُهلكت رسائل المساعد العشرون لهذا المشروع.', daily_cap: 'بلغت حد «الصياغة الأكاديمية» اليومي؛ حاول غدًا.', billing_unavailable: 'تعذر الوصول إلى سجل الرصيد الآن؛ لم يُخصم شيء.', busy: 'طلبات متزامنة كثيرة؛ أعد المحاولة.' },
     setTitle: 'الإعدادات — الاتصال بالذكاء الاصطناعي', setIntro: 'المفتاح لا يُكتب هنا أبدًا. المفتاح محفوظ في خادمك الوسيط (Cloudflare). هنا فقط عنوان الخادم ورمز الدخول الخاص بك.',
     proxyUrl: 'عنوان الخادم الوسيط', accessCode: 'رمز الدخول', save: 'حفظ', test: 'اختبار الاتصال', clearConn: 'إلغاء الاتصال',
     saved: 'حُفظت الإعدادات.', testOk: 'الخادم يعمل، وهذا الموقع مسموح له، ورمز الدخول صحيح.', testBad: 'الخادم يعمل لكنه غير مضبوط بالكامل.', testFail: 'تعذر الوصول للخادم.',
     testBadCode: 'الخادم يعمل، لكن رمز الدخول غير صحيح. اكتب الرمز نفسه المحفوظ في ACCESS_CODE على Cloudflare.', testOrigin: 'الخادم يعمل، لكن عنوان هذا الموقع غير موجود في ALLOWED_ORIGINS على Cloudflare.', testHint: 'الاختبار لا يرسل نصًا للذكاء الاصطناعي ولا يكلّف شيئًا.',
+    slotTitle: 'خصم رصيد مخطوطة لهذا المشروع', slotBody: 'أول فحص بالذكاء الاصطناعي في هذا المشروع يخصم رصيد مخطوطة واحدة. رصيدك الآن {n}، وبعد الخصم {m}.',
+    slotIncl: ['كل فحوص الذكاء الاصطناعي لهذا المشروع', '20 رسالة للمساعد', 'حتى 4 تشغيلات: الأول، و3 إعادات بعد تعديل المخطوطة', 'صالح 60 يومًا من الآن'],
+    slotFree: 'الفحوص البرمجية (من غير ذكاء اصطناعي) مجانية دائمًا ولا تخصم شيئًا.', slotOk: 'موافق، اخصم مخطوطة', slotCancel: 'إلغاء',
+    acCredits: 'رصيدك: {n} مخطوطة', acSlots: 'مشاريع لها رصيد مفتوح', acSlotLine: '{name} — التشغيلات {r} من {rm} · المساعد {a} من {am} · ينتهي {d}', acUnknownProject: 'مشروع على جهاز آخر', acNoSlots: 'لا يوجد مشروع برصيد مفتوح.', acLoading: 'جارٍ تحميل الرصيد…',
+    acCreditsHint: 'رصيد المخطوطة يُخصم عند أول فحص بالذكاء الاصطناعي في المشروع، بعد تأكيدك.', adminOpen: 'إدارة الرصيد',
     acTitle: 'حسابك', acIntro: 'ادخل بحساب Google أو برابط يصلك على الإيميل. الحساب للهوية فقط: مخطوطاتك وتقاريرك تبقى محفوظة على هذا المتصفح ولا تُرفع إلى أي خادم.',
     acGoogle: 'الدخول بحساب Google', acEmail: 'أو اكتب إيميلك', acEmailPh: 'name@university.edu', acSend: 'أرسل رابط الدخول',
     acSent: 'أرسلنا رابط الدخول إلى {e}. افتحه من هذا المتصفح نفسه. لو لم تجده، انظر في الرسائل غير المرغوب فيها (Spam).',
     acIn: 'داخل باسم:', acOut: 'تسجيل الخروج', acCheck: 'اختبار الحساب', acBadEmail: 'اكتب إيميلًا صحيحًا.',
     acFail: 'تعذر الدخول ({c}).', acPopup: 'أُغلقت نافذة Google قبل إكمال الدخول.',
-    acOk: 'الدخول سليم، والذكاء الاصطناعي مفعَّل لحسابك.', acNotEnabled: 'الدخول سليم، لكن الذكاء الاصطناعي لم يُفعَّل لحسابك بعد. هذه مرحلة تجربة مغلقة: يُفعَّل الحساب بإذن من صاحب الموقع.',
+    acOk: 'الدخول سليم، والذكاء الاصطناعي مفعَّل لحسابك.', acOkBilling: 'الدخول سليم. رصيدك {n} مخطوطة.', acNotEnabled: 'الدخول سليم، لكن الذكاء الاصطناعي لم يُفعَّل لحسابك بعد. هذه مرحلة تجربة مغلقة: يُفعَّل الحساب بإذن من صاحب الموقع.',
     acOldProxy: 'الخادم الوسيط يحتاج تحديثًا ليتعرّف على الحسابات.', acCheckHint: 'الاختبار لا يرسل نصًا للذكاء الاصطناعي ولا يكلّف شيئًا.',
     adminTitle: 'إعدادات المدير (رمز الدخول)', adminHint: 'لصاحب الموقع فقط. إذا كتبت رمز الدخول هنا يُستخدم بدل الحساب.',
     privacy: 'أين تذهب البيانات؟ الفحوص البرمجية تتم على جهازك. فحوص الذكاء الاصطناعي ترسل النص اللازم لها فقط، بعد ضغطك وموافقتك، إلى Claude API عبر الخادم الوسيط. التفاصيل في صفحة «الخصوصية».',
@@ -70,17 +78,22 @@ const S = {
     honest: 'The goal is clear, accurate wording — not hiding AI use. Many journals require disclosing it.',
     consentTitle: 'Before sending', consentBody: 'Only the text you selected will be sent to Anthropic’s Claude API through your proxy, to suggest wording. The provider’s data retention and use policy applies. Do not send patient data or identifying information.',
     consentOk: 'Agree and send', consentCancel: 'Cancel',
-    errors: { bad_access_code: 'Wrong access code.', origin_not_allowed: 'This site is not allowed in the proxy settings.', not_configured: 'The proxy is not configured yet (key or code).', too_long: 'Text is too long.', rate_limited: 'Service busy; try again shortly.', upstream_auth: 'The Claude API key in the proxy is invalid.', upstream_bad_request: 'The Claude API rejected the request.', model_output_invalid: 'Invalid model response; try again.', network: 'Could not reach the proxy.', sign_in_required: 'Sign in from Settings first.', not_enabled: 'Your account is registered, but AI is not enabled for it yet.', token_expired: 'Your session expired; try again.', bad_token: 'Sign-in could not be verified; sign out and in again.', email_not_verified: 'The email on your account is not verified.', auth_unavailable: 'Sign-in cannot be verified right now; try again shortly.', auth_not_configured: 'The proxy is not set up for account sign-in yet.' },
+    errors: { bad_access_code: 'Wrong access code.', origin_not_allowed: 'This site is not allowed in the proxy settings.', not_configured: 'The proxy is not configured yet (key or code).', too_long: 'Text is too long.', rate_limited: 'Service busy; try again shortly.', upstream_auth: 'The Claude API key in the proxy is invalid.', upstream_bad_request: 'The Claude API rejected the request.', model_output_invalid: 'Invalid model response; try again.', network: 'Could not reach the proxy.', sign_in_required: 'Sign in from Settings first.', not_enabled: 'Your account is registered, but AI is not enabled for it yet.', token_expired: 'Your session expired; try again.', bad_token: 'Sign-in could not be verified; sign out and in again.', email_not_verified: 'The email on your account is not verified.', auth_unavailable: 'Sign-in cannot be verified right now; try again shortly.', auth_not_configured: 'The proxy is not set up for account sign-in yet.', slot_declined: 'Nothing was deducted: you cancelled before a credit was opened for this project.', no_credits: 'You have no manuscript credits. Contact the site owner to add credits.', slot_required: 'This project has no open credit; try again to be asked for confirmation.', slot_expired: 'This project’s credit has expired (60 days). Opening a new one uses a manuscript credit.', slot_runs_exhausted: 'All four runs for this project are used. Re-use an earlier run or start a new project.', slot_calls_exhausted: 'This project has reached the maximum number of AI requests.', assistant_cap: 'The 20 assistant messages for this project are used.', daily_cap: 'Daily Academic Style limit reached; try again tomorrow.', billing_unavailable: 'Credits cannot be checked right now; nothing was deducted.', busy: 'Too many simultaneous requests; try again.' },
     setTitle: 'Settings — AI connection', setIntro: 'The API key is never entered here. It lives in your proxy (Cloudflare). Here you only set the proxy address and your access code.',
     proxyUrl: 'Proxy URL', accessCode: 'Access code', save: 'Save', test: 'Test connection', clearConn: 'Disconnect',
     saved: 'Settings saved.', testOk: 'The proxy is up, this site is allowed, and the access code is correct.', testBad: 'Proxy is up but not fully configured.', testFail: 'Could not reach the proxy.',
     testBadCode: 'The proxy is up, but the access code is wrong. Enter the same code stored in ACCESS_CODE on Cloudflare.', testOrigin: 'The proxy is up, but this site’s address is not in ALLOWED_ORIGINS on Cloudflare.', testHint: 'The test sends no text to the AI and costs nothing.',
+    slotTitle: 'Use one manuscript credit for this project', slotBody: 'The first AI check in this project uses one manuscript credit. Your balance is {n} now, and {m} after.',
+    slotIncl: ['All AI checks for this project', '20 assistant messages', 'Up to 4 runs: the first plus 3 re-runs after revising the manuscript', 'Valid for 60 days from now'],
+    slotFree: 'Programmatic checks (without AI) are always free and use no credit.', slotOk: 'OK, use one credit', slotCancel: 'Cancel',
+    acCredits: 'Your balance: {n} manuscript(s)', acSlots: 'Projects with an open credit', acSlotLine: '{name} — runs {r} of {rm} · assistant {a} of {am} · expires {d}', acUnknownProject: 'Project on another device', acNoSlots: 'No project has an open credit.', acLoading: 'Loading balance…',
+    acCreditsHint: 'A manuscript credit is used at the first AI check in a project, after you confirm.', adminOpen: 'Manage credits',
     acTitle: 'Your account', acIntro: 'Sign in with Google or with a link sent to your email. The account is for identity only: your manuscripts and reports stay in this browser and are never uploaded to any server.',
     acGoogle: 'Sign in with Google', acEmail: 'Or enter your email', acEmailPh: 'name@university.edu', acSend: 'Send sign-in link',
     acSent: 'We sent a sign-in link to {e}. Open it in this same browser. If you cannot find it, check your spam folder.',
     acIn: 'Signed in as:', acOut: 'Sign out', acCheck: 'Test account', acBadEmail: 'Enter a valid email.',
     acFail: 'Sign-in failed ({c}).', acPopup: 'The Google window was closed before sign-in finished.',
-    acOk: 'Sign-in works, and AI is enabled for your account.', acNotEnabled: 'Sign-in works, but AI is not enabled for your account yet. This is a closed trial: accounts are enabled by the site owner.',
+    acOk: 'Sign-in works, and AI is enabled for your account.', acOkBilling: 'Sign-in works. Your balance: {n} manuscript(s).', acNotEnabled: 'Sign-in works, but AI is not enabled for your account yet. This is a closed trial: accounts are enabled by the site owner.',
     acOldProxy: 'The proxy needs an update to recognise accounts.', acCheckHint: 'The test sends no text to the AI and costs nothing.',
     adminTitle: 'Admin settings (access code)', adminHint: 'For the site owner only. If an access code is entered here, it is used instead of the account.',
     privacy: 'Where does data go? Programmatic checks run on your device. AI checks send only the text they need, after your click and consent, to the Claude API through the proxy. Details on the Privacy page.',
@@ -108,6 +121,22 @@ export function ensureConsent() {
       ));
     document.body.appendChild(ov);
   });
+}
+
+/** نافذة تأكيد خصم رصيد مخطوطة؛ تُسجَّل مرة واحدة عند فتح التطبيق. */
+export function installSlotConfirm() {
+  setSlotConfirm(({ credits }) => new Promise((resolve) => {
+    const close = (v) => { ov.remove(); resolve(v); };
+    const ov = h('div', { class: 'guide-overlay show', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'guide consent' },
+        h('h2', {}, icon('shield', 22), ' ', A('slotTitle')),
+        h('p', {}, A('slotBody', { n: credits, m: credits - 1 })),
+        h('ul', {}, ...A('slotIncl').map((x) => h('li', {}, x))),
+        h('p', { class: 'muted small' }, A('slotFree')),
+        h('div', { class: 'guide-actions' }, h('button', { class: 'btn btn-primary', onclick: () => close(true) }, A('slotOk')), h('button', { class: 'btn', onclick: () => close(false) }, A('slotCancel'))),
+      ));
+    document.body.appendChild(ov);
+  }));
 }
 
 export function errorText(e) { const base = A('errors')[e?.code] || e?.message || 'error'; return e?.detail && A('errors')[e?.code] ? `${base} (${e.detail})` : base; }
@@ -205,6 +234,28 @@ function disclosureBlock() {
   );
 }
 
+function creditsBox() {
+  const box = h('div', { class: 'muted small' }, A('acLoading'));
+  (async () => {
+    try {
+      const t = await idToken();
+      if (!t) { box.remove(); return; }
+      const me = await fetchMe(t);
+      clear(box);
+      if (!me.billing || me.unlimited) { box.remove(); return; }
+      const names = new Map((await listProjects()).map((p) => [p.id, p.name]));
+      box.className = 'credits';
+      box.append(
+        h('p', {}, h('strong', {}, A('acCredits', { n: me.credits }))),
+        h('p', { class: 'muted small' }, A('acCreditsHint')),
+        h('p', { class: 'small' }, h('strong', {}, A('acSlots'))),
+        me.slots.length ? h('ul', { class: 'small' }, ...me.slots.map((x) => h('li', {}, A('acSlotLine', { name: names.get(x.projectId) || A('acUnknownProject'), r: x.runsUsed, rm: x.runsMax, a: x.assistant, am: x.assistantMax, d: new Date(x.expiresAt).toLocaleDateString(getLang() === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB') })))) : h('p', { class: 'muted small' }, A('acNoSlots')),
+      );
+    } catch (e) { clear(box); box.append(h('span', { class: 'small' }, A('errors')[e.code] || A('testFail'))); }
+  })();
+  return box;
+}
+
 function accountCard(rerender) {
   const acc = cachedAccount();
   const status = h('div', {});
@@ -214,19 +265,21 @@ function accountCard(rerender) {
     return h('div', { class: 'card' },
       h('h2', {}, A('acTitle')),
       h('p', {}, A('acIn'), ' ', h('bdi', { dir: 'ltr' }, h('strong', {}, acc.email))),
+      creditsBox(),
       h('div', { class: 'row gap wrap' },
         h('button', { class: 'btn', onclick: async () => {
           clear(status);
           try {
             const r = await fetch(`${DEFAULT_PROXY_URL}/v1/whoami`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders('')) }, body: '{}' });
             const d = await r.json().catch(() => ({}));
-            if (r.ok && d.ok) say('alert-ok', `${A('acOk')} ${A('acCheckHint')}`);
+            if (r.ok && d.ok && d.billing && d.role === 'user') say('alert-ok', `${A('acOkBilling', { n: d.credits ?? 0 })} ${A('acCheckHint')}`);
+            else if (r.ok && d.ok) say('alert-ok', `${A('acOk')} ${A('acCheckHint')}`);
             else if (d.error === 'not_enabled') say('alert-warn', A('acNotEnabled'));
             else if (d.error === 'not_found') say('alert-warn', A('acOldProxy'));
             else say('alert-err', A('errors')[d.error] || A('testBad'));
           } catch { say('alert-err', A('testFail')); }
         } }, A('acCheck')),
-        h('button', { class: 'btn btn-ghost', onclick: async () => { try { await signOutAccount(); rerender(); } catch (e) { fail(e); } } }, A('acOut')),
+        h('button', { class: 'btn btn-ghost', onclick: async () => { try { await signOutAccount(); forgetSlots(); rerender(); } catch (e) { fail(e); } } }, A('acOut')),
       ),
       status,
     );
@@ -285,6 +338,7 @@ export function settingsView(rerender) {
       h('summary', {}, h('strong', {}, A('adminTitle'))),
       h('p', { class: 'muted small' }, A('adminHint')),
       admin,
+      s.accessCode && h('a', { class: 'btn btn-sm', href: '#admin' }, icon('gear', 16), ' ', A('adminOpen')),
     ),
     h('div', { class: 'alert alert-info small' }, A('privacy')),
   );

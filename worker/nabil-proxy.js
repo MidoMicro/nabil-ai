@@ -9,7 +9,8 @@
 //   MODEL              (Text, اختياري) الافتراضي claude-sonnet-5-5
 //   FIREBASE_PROJECT_ID (Text, اختياري) معرّف مشروع Firebase؛ يفعّل دخول المستخدمين بحساباتهم (الخطوة 6أ)
 //   ALLOWED_EMAILS     (Text, اختياري) إيميلات مسموح لها باستخدام الذكاء، مفصولة بفواصل
-//                                 (مؤقت حتى نظام الرصيد في 6ب؛ من يدخل بإيميل غير مدرج يُرفض بـ not_enabled)
+//                                 (يُستخدم فقط إن لم تُربط قاعدة D1؛ مع D1 يحكم الرصيد لا القائمة)
+// ربط D1 (6ب): Settings ← Bindings ← D1 database باسم المتغير DB. الجداول تُنشأ تلقائيًا عند أول طلب.
 //
 // لا يُسجَّل نص المخطوطة في أي سجل.
 
@@ -27,7 +28,8 @@ const CM_PROMPT_VERSION = 'citation-match-1.0';
 const CM_MAX_ITEMS = 400;
 const CM_MAX_CHARS = 28000;
 const AS_PROMPT_VERSION = 'assistant-1.0';
-const AUTH_VERSION = 'auth-1.0';
+const AUTH_VERSION = 'auth-1.1';
+const BILLING_VERSION = 'billing-1.0';
 const AS_MAX_CHARS = 34000;
 const AS_CHECKS = ['contextual', 'numbers', 'citation_match', 'reference_data', 'review', 'journal', 'package', 'compare', 'manual'];
 
@@ -186,7 +188,7 @@ function cors(origin, allowed) {
   return {
     'Access-Control-Allow-Origin': ok ? origin : 'null',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Nabil-Access, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Nabil-Access, Authorization, X-Nabil-Project, X-Nabil-Run',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -259,9 +261,123 @@ async function identify(request, env) {
     return { error: r, status: r === 'auth_unavailable' ? 502 : 401 };
   }
   if (!u.email || !u.emailVerified) return { error: 'email_not_verified', status: 403 };
+  if (u.email.length > 254) return { error: 'bad_token', status: 401 };
+  // مع قاعدة D1 يحكم الرصيد: كل حساب موثّق يدخل، والخصم يقرر ما يُسمح به
+  if (env.DB) return { who: { role: 'user', uid: u.uid, email: u.email } };
   const list = (env.ALLOWED_EMAILS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
   if (!list.includes(u.email)) return { error: 'not_enabled', status: 403, email: u.email };
   return { who: { role: 'user', uid: u.uid, email: u.email } };
+}
+
+// ───────── الرصيد (6ب) ─────────
+// رصيد مخطوطة واحدة يفتح «خانة» لمشروع واحد: كل الفحوص + 20 رسالة مساعد + حتى 4 تشغيلات (الأول + 3 إعادات)
+// خلال 60 يومًا. الخصم والعدّ هنا على الخادم؛ المتصفح لا يقرر شيئًا. المخطوطات لا تصل لهذه الجداول.
+const SLOT_DAYS = 60;
+const SLOT_RUNS = 4;
+const SLOT_MAX_CALLS = 300;      // حماية من الإسراف داخل خانة واحدة (جولة كاملة ≈ 15–25 طلبًا)
+const SLOT_ASSISTANT = 20;
+const ACADEMIC_DAILY = 30;
+const PROJECT_RE = /^[A-Za-z0-9_-]{4,64}$/;
+const SCHEMA = [
+  'CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, uid TEXT, credits INTEGER NOT NULL DEFAULT 0, offer_used INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, last_seen TEXT)',
+  'CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, delta INTEGER NOT NULL, reason TEXT NOT NULL, ref TEXT, note TEXT, created_at TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS ledger_email ON ledger (email, id)',
+  "CREATE TABLE IF NOT EXISTS slots (email TEXT NOT NULL, project_id TEXT NOT NULL, opened_at TEXT NOT NULL, expires_at TEXT NOT NULL, runs TEXT NOT NULL DEFAULT '[]', calls INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, project_id))",
+  'CREATE TABLE IF NOT EXISTS usage_daily (email TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, day, kind))',
+];
+const schemaDone = new WeakSet();
+async function ensureSchema(db) {
+  if (schemaDone.has(db)) return;
+  await db.batch(SCHEMA.map((q) => db.prepare(q)));
+  schemaDone.add(db);
+}
+const nowIso = () => new Date().toISOString();
+const changes = (r) => Number(r?.meta?.changes ?? r?.changes ?? 0);
+
+async function touchUser(db, who) {
+  const t = nowIso();
+  await db.prepare('INSERT INTO users (email, uid, created_at, last_seen) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET uid = excluded.uid, last_seen = excluded.last_seen')
+    .bind(who.email, who.uid || null, t, t).run();
+}
+const getUser = (db, email) => db.prepare('SELECT email, credits, offer_used, created_at, last_seen FROM users WHERE email = ?').bind(email).first();
+const getSlot = (db, email, pid) => db.prepare('SELECT * FROM slots WHERE email = ? AND project_id = ?').bind(email, pid).first();
+const slotView = (s) => (s ? { projectId: s.project_id, openedAt: s.opened_at, expiresAt: s.expires_at, runsUsed: JSON.parse(s.runs || '[]').length, runsMax: SLOT_RUNS, calls: s.calls, callsMax: SLOT_MAX_CALLS, assistant: s.assistant, assistantMax: SLOT_ASSISTANT } : null);
+const isActive = (s, t = nowIso()) => !!s && s.expires_at > t;
+
+/** يفتح خانة للمشروع بخصم رصيد واحد، أو يعيد الخانة النشطة بلا خصم. */
+async function openSlot(db, email, pid) {
+  const t = nowIso();
+  const cur = await getSlot(db, email, pid);
+  if (isActive(cur, t)) return { slot: cur, charged: false };
+  const paid = await db.prepare('UPDATE users SET credits = credits - 1 WHERE email = ? AND credits >= 1').bind(email).run();
+  if (!changes(paid)) return { error: 'no_credits' };
+  const exp = new Date(Date.now() + SLOT_DAYS * 86400000).toISOString();
+  const ins = await db.prepare("INSERT INTO slots (email, project_id, opened_at, expires_at, runs, calls, assistant) VALUES (?, ?, ?, ?, '[]', 0, 0) ON CONFLICT(email, project_id) DO UPDATE SET opened_at = excluded.opened_at, expires_at = excluded.expires_at, runs = '[]', calls = 0, assistant = 0 WHERE slots.expires_at <= ?")
+    .bind(email, pid, t, exp, t).run();
+  if (!changes(ins)) { // طلبان متزامنان: الآخر فتح الخانة أولًا، فيُردّ الرصيد
+    await db.prepare('UPDATE users SET credits = credits + 1 WHERE email = ?').bind(email).run();
+    return { slot: await getSlot(db, email, pid), charged: false };
+  }
+  await db.prepare("INSERT INTO ledger (email, delta, reason, ref, created_at) VALUES (?, -1, 'slot_open', ?, ?)").bind(email, pid, t).run();
+  return { slot: await getSlot(db, email, pid), charged: true };
+}
+
+/** يحتسب طلب ذكاء على خانة المشروع؛ يرجع null عند السماح أو اسم السبب. */
+async function chargeProjectCall(db, email, pid, runId, assistantCall) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const s = await getSlot(db, email, pid);
+    if (!s) return 'slot_required';
+    if (!isActive(s)) return 'slot_expired';
+    const runs = JSON.parse(s.runs || '[]');
+    if (!runs.includes(runId)) { if (runs.length >= SLOT_RUNS) return 'slot_runs_exhausted'; runs.push(runId); }
+    if (s.calls >= SLOT_MAX_CALLS) return 'slot_calls_exhausted';
+    if (assistantCall && s.assistant >= SLOT_ASSISTANT) return 'assistant_cap';
+    const r = await db.prepare('UPDATE slots SET runs = ?, calls = calls + 1, assistant = assistant + ? WHERE email = ? AND project_id = ? AND calls = ?')
+      .bind(JSON.stringify(runs), assistantCall ? 1 : 0, email, pid, s.calls).run();
+    if (changes(r)) return null; // نجح التحديث دون تعارض مع طلب متزامن
+  }
+  return 'busy';
+}
+
+/** «الصياغة الأكاديمية» ليست مشروعًا: حد يومي لمن لديه رصيد أو خانة نشطة. */
+async function chargeAcademic(db, email) {
+  const u = await getUser(db, email);
+  const active = await db.prepare('SELECT COUNT(*) AS n FROM slots WHERE email = ? AND expires_at > ?').bind(email, nowIso()).first();
+  if (!(u?.credits > 0) && !(active?.n > 0)) return 'no_credits';
+  const day = nowIso().slice(0, 10);
+  const r = await db.prepare("INSERT INTO usage_daily (email, day, kind, n) VALUES (?, ?, 'academic', 1) ON CONFLICT(email, day, kind) DO UPDATE SET n = n + 1 WHERE usage_daily.n < ?")
+    .bind(email, day, ACADEMIC_DAILY).run();
+  return changes(r) ? null : 'daily_cap';
+}
+
+async function meView(db, who) {
+  const u = await getUser(db, who.email);
+  const rows = (await db.prepare('SELECT * FROM slots WHERE email = ? AND expires_at > ? ORDER BY opened_at DESC LIMIT 50').bind(who.email, nowIso()).all()).results || [];
+  return { ok: true, role: who.role, email: who.email, billing: true, credits: u?.credits ?? 0, slots: rows.map(slotView), billingVersion: BILLING_VERSION };
+}
+
+async function adminUsers(db, body) {
+  const q = typeof body.q === 'string' ? body.q.trim().toLowerCase().slice(0, 100) : '';
+  const t = nowIso();
+  const users = (await db.prepare('SELECT u.email, u.credits, u.offer_used, u.created_at, u.last_seen, (SELECT COUNT(*) FROM slots s WHERE s.email = u.email AND s.expires_at > ?) AS active_slots FROM users u WHERE u.email LIKE ? ORDER BY COALESCE(u.last_seen, u.created_at) DESC LIMIT 200')
+    .bind(t, `%${q}%`).all()).results || [];
+  const ledger = (await db.prepare('SELECT email, delta, reason, ref, note, created_at FROM ledger WHERE email LIKE ? ORDER BY id DESC LIMIT 100').bind(`%${q}%`).all()).results || [];
+  return { ok: true, users, ledger };
+}
+
+async function adminGrant(db, body) {
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const amount = Number(body.amount);
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return { error: 'bad_email', status: 400 };
+  if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 1000) return { error: 'bad_amount', status: 400 };
+  const t = nowIso();
+  await db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?) ON CONFLICT(email) DO NOTHING').bind(email, t).run();
+  const r = await db.prepare('UPDATE users SET credits = credits + ? WHERE email = ? AND credits + ? >= 0').bind(amount, email, amount).run();
+  if (!changes(r)) return { error: 'would_go_negative', status: 400 };
+  await db.prepare("INSERT INTO ledger (email, delta, reason, note, created_at) VALUES (?, ?, 'admin_grant', ?, ?)").bind(email, amount, note || null, t).run();
+  const u = await getUser(db, email);
+  return { ok: true, email, credits: u.credits };
 }
 
 function extractJson(text) {
@@ -280,7 +396,7 @@ export default {
 
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/health') {
-      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && (env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)), accounts: !!env.FIREBASE_PROJECT_ID, authVersion: AUTH_VERSION, promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION, assistantPromptVersion: AS_PROMPT_VERSION }, 200, h);
+      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && (env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)), accounts: !!env.FIREBASE_PROJECT_ID, billing: !!env.DB, authVersion: AUTH_VERSION, billingVersion: BILLING_VERSION, promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION, assistantPromptVersion: AS_PROMPT_VERSION }, 200, h);
     }
     const isCtx = url.pathname === '/v1/contextual-review';
     const isTr = url.pathname === '/v1/translate-findings';
@@ -288,16 +404,66 @@ export default {
     const isCm = url.pathname === '/v1/citation-match';
     const isAs = url.pathname === '/v1/assistant';
     const isWho = url.pathname === '/v1/whoami';
-    if (request.method !== 'POST' || (url.pathname !== '/v1/academic-style' && !isCtx && !isTr && !isRd && !isCm && !isAs && !isWho)) return json({ error: 'not_found' }, 404, h);
+    const isMe = url.pathname === '/v1/me';
+    const isSlot = url.pathname === '/v1/slot';
+    const isAdminUsers = url.pathname === '/v1/admin/users';
+    const isAdminGrant = url.pathname === '/v1/admin/grant';
+    const isAcad = url.pathname === '/v1/academic-style';
+    if (request.method !== 'POST' || (!isAcad && !isCtx && !isTr && !isRd && !isCm && !isAs && !isWho && !isMe && !isSlot && !isAdminUsers && !isAdminGrant)) return json({ error: 'not_found' }, 404, h);
     if (!allowed.includes(origin)) return json({ error: 'origin_not_allowed' }, 403, h);
     if (!env.ANTHROPIC_API_KEY || !(env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)) return json({ error: 'not_configured' }, 500, h);
     const id = await identify(request, env);
     if (id.error) return json({ error: id.error, ...(id.email ? { email: id.email } : {}) }, id.status, h);
     // «من أنا؟» لا يصل لأي نموذج ولا يكلّف شيئًا: يؤكد للواجهة أن الدخول والإذن سليمان
-    if (isWho) return json({ ok: true, role: id.who.role, email: id.who.email || null, authVersion: AUTH_VERSION }, 200, h);
+    const db = env.DB || null;
+    if (db) {
+      try { await ensureSchema(db); if (id.who.role === 'user') await touchUser(db, id.who); } catch { return json({ error: 'billing_unavailable' }, 503, h); }
+    }
+    if (isWho) {
+      const credits = db && id.who.role === 'user' ? (await getUser(db, id.who.email))?.credits ?? 0 : null;
+      return json({ ok: true, role: id.who.role, email: id.who.email || null, billing: !!db, credits, authVersion: AUTH_VERSION }, 200, h);
+    }
 
     let body;
     try { body = await request.json(); } catch { return json({ error: 'bad_json' }, 400, h); }
+    if (!body || typeof body !== 'object') return json({ error: 'bad_json' }, 400, h);
+
+    // ── الإدارة: رمز المالك وحده ──
+    if (isAdminUsers || isAdminGrant) {
+      if (id.who.role !== 'admin') return json({ error: 'admin_only' }, 403, h);
+      if (!db) return json({ error: 'billing_not_configured' }, 501, h);
+      const r = isAdminUsers ? await adminUsers(db, body) : await adminGrant(db, body);
+      return json(r.error ? { error: r.error } : r, r.status || 200, h);
+    }
+    // ── الرصيد والخانات للمستخدم ──
+    if (isMe || isSlot) {
+      if (id.who.role === 'admin') return json({ ok: true, role: 'admin', billing: !!db, unlimited: true }, 200, h);
+      if (!db) return json({ ok: true, role: 'user', email: id.who.email, billing: false, unlimited: true }, 200, h);
+      if (isMe) return json(await meView(db, id.who), 200, h);
+      const pid = typeof body.projectId === 'string' ? body.projectId : '';
+      if (!PROJECT_RE.test(pid)) return json({ error: 'bad_project' }, 400, h);
+      if (body.open === true) {
+        const r = await openSlot(db, id.who.email, pid);
+        if (r.error) return json({ error: r.error, credits: 0 }, 402, h);
+        const u = await getUser(db, id.who.email);
+        return json({ ok: true, active: true, charged: r.charged, slot: slotView(r.slot), credits: u?.credits ?? 0 }, 200, h);
+      }
+      const sl = await getSlot(db, id.who.email, pid);
+      const u = await getUser(db, id.who.email);
+      return json({ ok: true, active: isActive(sl), slot: isActive(sl) ? slotView(sl) : null, credits: u?.credits ?? 0 }, 200, h);
+    }
+    // ── احتساب طلبات الذكاء على الرصيد (قبل أي اتصال بالنموذج) ──
+    if (db && id.who.role === 'user') {
+      let why;
+      if (isAcad) why = await chargeAcademic(db, id.who.email);
+      else {
+        const pid = request.headers.get('X-Nabil-Project') || '';
+        const rid = request.headers.get('X-Nabil-Run') || '';
+        if (!PROJECT_RE.test(pid) || !PROJECT_RE.test(rid)) return json({ error: 'slot_required' }, 402, h);
+        why = await chargeProjectCall(db, id.who.email, pid, rid, isAs);
+      }
+      if (why) return json({ error: why }, why === 'busy' ? 409 : 402, h);
+    }
     if (isCtx) return contextual(body, env, h);
     if (isTr) return translate(body, env, h);
     if (isRd) return replyDrafts(body, env, h);
