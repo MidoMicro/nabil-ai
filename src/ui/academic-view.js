@@ -46,7 +46,7 @@ const S = {
     acTitle: 'حسابك', acIntro: 'ادخل بحساب Google أو برابط يصلك على الإيميل. الحساب للهوية فقط: مخطوطاتك وتقاريرك تبقى محفوظة على هذا المتصفح ولا تُرفع إلى أي خادم.',
     acGoogle: 'الدخول بحساب Google', acEmail: 'أو اكتب إيميلك', acEmailPh: 'name@university.edu', acSend: 'أرسل رابط الدخول',
     acSent: 'أرسلنا رابط الدخول إلى {e}. افتحه من هذا المتصفح نفسه. لو لم تجده، انظر في الرسائل غير المرغوب فيها (Spam).',
-    acIn: 'داخل باسم: {e}', acOut: 'تسجيل الخروج', acCheck: 'اختبار الحساب', acBadEmail: 'اكتب إيميلًا صحيحًا.',
+    acIn: 'داخل باسم:', acOut: 'تسجيل الخروج', acCheck: 'اختبار الحساب', acBadEmail: 'اكتب إيميلًا صحيحًا.',
     acFail: 'تعذر الدخول ({c}).', acPopup: 'أُغلقت نافذة Google قبل إكمال الدخول.',
     acOk: 'الدخول سليم، والذكاء الاصطناعي مفعَّل لحسابك.', acNotEnabled: 'الدخول سليم، لكن الذكاء الاصطناعي لم يُفعَّل لحسابك بعد. هذه مرحلة تجربة مغلقة: يُفعَّل الحساب بإذن من صاحب الموقع.',
     acOldProxy: 'الخادم الوسيط يحتاج تحديثًا ليتعرّف على الحسابات.', acCheckHint: 'الاختبار لا يرسل نصًا للذكاء الاصطناعي ولا يكلّف شيئًا.',
@@ -78,7 +78,7 @@ const S = {
     acTitle: 'Your account', acIntro: 'Sign in with Google or with a link sent to your email. The account is for identity only: your manuscripts and reports stay in this browser and are never uploaded to any server.',
     acGoogle: 'Sign in with Google', acEmail: 'Or enter your email', acEmailPh: 'name@university.edu', acSend: 'Send sign-in link',
     acSent: 'We sent a sign-in link to {e}. Open it in this same browser. If you cannot find it, check your spam folder.',
-    acIn: 'Signed in as: {e}', acOut: 'Sign out', acCheck: 'Test account', acBadEmail: 'Enter a valid email.',
+    acIn: 'Signed in as:', acOut: 'Sign out', acCheck: 'Test account', acBadEmail: 'Enter a valid email.',
     acFail: 'Sign-in failed ({c}).', acPopup: 'The Google window was closed before sign-in finished.',
     acOk: 'Sign-in works, and AI is enabled for your account.', acNotEnabled: 'Sign-in works, but AI is not enabled for your account yet. This is a closed trial: accounts are enabled by the site owner.',
     acOldProxy: 'The proxy needs an update to recognise accounts.', acCheckHint: 'The test sends no text to the AI and costs nothing.',
@@ -213,7 +213,7 @@ function accountCard(rerender) {
   if (acc) {
     return h('div', { class: 'card' },
       h('h2', {}, A('acTitle')),
-      h('p', {}, h('strong', { dir: 'ltr' }, A('acIn', { e: acc.email }))),
+      h('p', {}, A('acIn'), ' ', h('bdi', { dir: 'ltr' }, h('strong', {}, acc.email))),
       h('div', { class: 'row gap wrap' },
         h('button', { class: 'btn', onclick: async () => {
           clear(status);
