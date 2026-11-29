@@ -272,8 +272,6 @@ function extractJson(text) {
 }
 
 export default {
-  // للاختبارات فقط: التحقق من رمز Firebase دون المرور بالشبكة الحقيقية
-  _verifyFirebaseToken: verifyFirebaseToken,
   async fetch(request, env) {
     const allowed = (env.ALLOWED_ORIGINS || '').split(',').map((x) => x.trim()).filter(Boolean);
     const origin = request.headers.get('Origin') || '';
