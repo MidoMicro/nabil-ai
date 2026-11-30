@@ -19,7 +19,7 @@ import { assistantCard } from './ui/assistant-view.js';
 import { accountsEnabled } from './net/firebase-config.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.22.1';
+const APP_VERSION = '0.22.2';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();

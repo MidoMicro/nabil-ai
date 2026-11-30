@@ -124,3 +124,10 @@ describe('Payhip: الاسترداد', () => {
     expect((await admin()).ledger[0].note).toContain('غير مسجَّلة');
   });
 });
+
+describe('تطابق باقات الواجهة مع منطق الخادم', () => {
+  it('كل باقة في store-config لها مفتاح وعدد مخطوطات، والعرض واحد فقط بمخطوطة واحدة', async () => {
+    const { PACKAGES } = await import('../src/net/store-config.js');
+    expect(PACKAGES.map((p) => [p.key, p.credits, !!p.offer])).toEqual([['cU2qD', 1, true], ['oXbVh', 5, false], ['jIp6F', 20, false]]);
+  });
+});

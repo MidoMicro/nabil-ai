@@ -5,6 +5,10 @@
 export const CHECKOUT_BASE = 'https://payhip.com/b/';
 
 /** @type {{ key: string, credits: number, price: string, offer?: boolean }[]} */
-export const PACKAGES = [];
+export const PACKAGES = [
+  { key: 'cU2qD', credits: 1, price: '$1.50', offer: true }, // أول مخطوطة (Unlisted في Payhip، يختفي بعد الشراء)
+  { key: 'oXbVh', credits: 5, price: '$15' },
+  { key: 'jIp6F', credits: 20, price: '$49' },
+];
 
 export const storeEnabled = () => PACKAGES.length > 0;
