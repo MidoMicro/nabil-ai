@@ -25,7 +25,7 @@ describe('ensureSlot', () => {
     const confirm = vi.fn(async () => true);
     setSlotConfirm(confirm);
     await ensureSlot('prj_a1b2', 'tok');
-    expect(confirm).toHaveBeenCalledWith({ credits: 2 });
+    expect(confirm).toHaveBeenCalledWith({ credits: 2, trial: false });
     expect(calls.filter((c) => c.body.open)).toHaveLength(1);
     await ensureSlot('prj_a1b2', 'tok'); // في الذاكرة: لا طلب ولا سؤال
     expect(confirm).toHaveBeenCalledTimes(1);

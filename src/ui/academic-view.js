@@ -49,6 +49,7 @@ const S = {
     testBadCode: 'الخادم يعمل، لكن رمز الدخول غير صحيح. اكتب الرمز نفسه المحفوظ في ACCESS_CODE على Cloudflare.', testOrigin: 'الخادم يعمل، لكن عنوان هذا الموقع غير موجود في ALLOWED_ORIGINS على Cloudflare.', testHint: 'الاختبار لا يرسل نصًا للذكاء الاصطناعي ولا يكلّف شيئًا.',
     slotTitle: 'خصم رصيد مخطوطة لهذا المشروع', slotBody: 'أول فحص بالذكاء الاصطناعي في هذا المشروع يخصم رصيد مخطوطة واحدة. رصيدك الآن {n}، وبعد الخصم {m}.',
     slotIncl: ['كل فحوص الذكاء الاصطناعي لهذا المشروع', '20 رسالة للمساعد', 'حتى 4 تشغيلات: الأول، و3 إعادات بعد تعديل المخطوطة', 'صالح 60 يومًا من الآن'],
+    slotTrial: 'هذه مخطوطة «العرض الأول»، وتشمل:', slotInclTrial: ['كل فحوص الذكاء الاصطناعي لهذا المشروع', '10 رسائل للمساعد', 'تشغيلان: الأول، وإعادة واحدة بعد تعديل المخطوطة', 'صالح 60 يومًا من الآن'],
     slotFree: 'الفحوص البرمجية (من غير ذكاء اصطناعي) مجانية دائمًا ولا تخصم شيئًا.', slotOk: 'موافق، اخصم مخطوطة', slotCancel: 'إلغاء',
     acCredits: 'رصيدك: {n} مخطوطة', acSlots: 'مشاريع لها رصيد مفتوح', acSlotLine: '{name} — التشغيلات {r} من {rm} · المساعد {a} من {am} · ينتهي {d}', acUnknownProject: 'مشروع على جهاز آخر', acNoSlots: 'لا يوجد مشروع برصيد مفتوح.', acLoading: 'جارٍ تحميل الرصيد…',
     acCreditsHint: 'رصيد المخطوطة يُخصم عند أول فحص بالذكاء الاصطناعي في المشروع، بعد تأكيدك.', adminOpen: 'إدارة الرصيد',
@@ -88,6 +89,7 @@ const S = {
     testBadCode: 'The proxy is up, but the access code is wrong. Enter the same code stored in ACCESS_CODE on Cloudflare.', testOrigin: 'The proxy is up, but this site’s address is not in ALLOWED_ORIGINS on Cloudflare.', testHint: 'The test sends no text to the AI and costs nothing.',
     slotTitle: 'Use one manuscript credit for this project', slotBody: 'The first AI check in this project uses one manuscript credit. Your balance is {n} now, and {m} after.',
     slotIncl: ['All AI checks for this project', '20 assistant messages', 'Up to 4 runs: the first plus 3 re-runs after revising the manuscript', 'Valid for 60 days from now'],
+    slotTrial: 'This is your “first manuscript” offer credit. It includes:', slotInclTrial: ['All AI checks for this project', '10 assistant messages', 'Two runs: the first plus one re-run after revising the manuscript', 'Valid for 60 days from now'],
     slotFree: 'Programmatic checks (without AI) are always free and use no credit.', slotOk: 'OK, use one credit', slotCancel: 'Cancel',
     acCredits: 'Your balance: {n} manuscript(s)', acSlots: 'Projects with an open credit', acSlotLine: '{name} — runs {r} of {rm} · assistant {a} of {am} · expires {d}', acUnknownProject: 'Project on another device', acNoSlots: 'No project has an open credit.', acLoading: 'Loading balance…',
     acCreditsHint: 'A manuscript credit is used at the first AI check in a project, after you confirm.', adminOpen: 'Manage credits',
@@ -130,13 +132,14 @@ export function ensureConsent() {
 
 /** نافذة تأكيد خصم رصيد مخطوطة؛ تُسجَّل مرة واحدة عند فتح التطبيق. */
 export function installSlotConfirm() {
-  setSlotConfirm(({ credits }) => new Promise((resolve) => {
+  setSlotConfirm(({ credits, trial }) => new Promise((resolve) => {
     const close = (v) => { ov.remove(); resolve(v); };
     const ov = h('div', { class: 'guide-overlay show', role: 'dialog', 'aria-modal': 'true' },
       h('div', { class: 'guide consent' },
         h('h2', {}, icon('shield', 22), ' ', A('slotTitle')),
         h('p', {}, A('slotBody', { n: credits, m: credits - 1 })),
-        h('ul', {}, ...A('slotIncl').map((x) => h('li', {}, x))),
+        trial && h('p', {}, h('strong', {}, A('slotTrial'))),
+        h('ul', {}, ...A(trial ? 'slotInclTrial' : 'slotIncl').map((x) => h('li', {}, x))),
         h('p', { class: 'muted small' }, A('slotFree')),
         h('div', { class: 'guide-actions' }, h('button', { class: 'btn btn-primary', onclick: () => close(true) }, A('slotOk')), h('button', { class: 'btn', onclick: () => close(false) }, A('slotCancel'))),
       ));

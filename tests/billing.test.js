@@ -118,6 +118,44 @@ describe('الرصيد: الحساب والخانة', () => {
   });
 });
 
+describe('العرض الأول وحدود الخانة (قرار 30 نوفمبر)', () => {
+  it('الخانة العادية: 120 طلبًا ثم slot_calls_exhausted', async () => {
+    await grant('tester@uni.edu', 1);
+    const a = await post('/v1/slot', { projectId: 'prj_aaaa1111', open: true }, await as());
+    expect(a.body.slot).toMatchObject({ trial: false, runsMax: 4, callsMax: 120, assistantMax: 20 });
+    env.DB.raw.prepare('UPDATE slots SET calls = 120').run();
+    expect((await translateCall('prj_aaaa1111', 'run_1')).body.error).toBe('slot_calls_exhausted');
+  });
+
+  it('رصيد العرض الأول يُستخدم أولًا وخانته أصغر: تشغيلان و10 رسائل و60 طلبًا؛ ثم الرصيد العادي بحدوده الكاملة', async () => {
+    await grant('tester@uni.edu', 2);
+    env.DB.raw.prepare("UPDATE users SET offer_credits = 1 WHERE email = 'tester@uni.edu'").run();
+    expect((await post('/v1/slot', { projectId: 'prj_aaaa1111' }, await as())).body.nextTrial).toBe(true);
+    const a = await post('/v1/slot', { projectId: 'prj_aaaa1111', open: true }, await as());
+    expect(a.body.slot).toMatchObject({ trial: true, runsMax: 2, callsMax: 60, assistantMax: 10 });
+    for (const r of ['run_1', 'run_2']) expect((await translateCall('prj_aaaa1111', r)).status).toBe(200);
+    expect((await translateCall('prj_aaaa1111', 'run_3')).body.error).toBe('slot_runs_exhausted');
+    env.DB.raw.prepare("UPDATE slots SET assistant = 10 WHERE project_id = 'prj_aaaa1111'").run();
+    const as1 = await post('/v1/assistant', { question: 'x' }, { ...(await as()), 'X-Nabil-Project': 'prj_aaaa1111', 'X-Nabil-Run': 'run_1' });
+    expect(as1.body.error).toBe('assistant_cap');
+    const b = await post('/v1/slot', { projectId: 'prj_bbbb2222', open: true }, await as());
+    expect(b.body.slot).toMatchObject({ trial: false, runsMax: 4, assistantMax: 20 });
+    expect((await post('/v1/me', {}, await as())).body).toMatchObject({ credits: 0, trialCredits: 0 });
+  });
+
+  it('قاعدة أُنشئت بجداول 0.21.0 (بلا الأعمدة الجديدة) تُرحَّل تلقائيًا وتحتفظ ببياناتها', async () => {
+    const db = makeD1();
+    db.raw.exec("CREATE TABLE users (email TEXT PRIMARY KEY, uid TEXT, credits INTEGER NOT NULL DEFAULT 0, offer_used INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, last_seen TEXT)");
+    db.raw.exec("CREATE TABLE slots (email TEXT NOT NULL, project_id TEXT NOT NULL, opened_at TEXT NOT NULL, expires_at TEXT NOT NULL, runs TEXT NOT NULL DEFAULT '[]', calls INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, project_id))");
+    db.raw.exec("INSERT INTO users (email, credits, created_at) VALUES ('tester@uni.edu', 3, '2026-11-29')");
+    db.raw.exec("INSERT INTO slots (email, project_id, opened_at, expires_at) VALUES ('tester@uni.edu', 'prj_old00001', '2026-11-29', '2999-01-01')");
+    env.DB = db;
+    const me = (await post('/v1/me', {}, await as())).body;
+    expect(me).toMatchObject({ credits: 3, trialCredits: 0 });
+    expect(me.slots[0]).toMatchObject({ projectId: 'prj_old00001', runsMax: 4, callsMax: 120, assistantMax: 20, trial: false });
+  });
+});
+
 describe('الصياغة الأكاديمية: حد يومي لمن لديه رصيد', () => {
   it('بلا رصيد ولا خانة ⟵ no_credits؛ برصيد ⟵ تمر حتى 30 في اليوم ثم daily_cap، ولا تخصم رصيدًا', async () => {
     const h = await as();
@@ -163,6 +201,6 @@ describe('بلا D1: السلوك القديم (ALLOWED_EMAILS) لم يتغير'
   });
   it('/health يعلن حالة الرصيد', async () => {
     const hl = await (await worker.fetch(new Request('https://w.test/health'), env)).json();
-    expect(hl).toMatchObject({ billing: true, billingVersion: 'billing-1.1' });
+    expect(hl).toMatchObject({ billing: true, billingVersion: 'billing-1.2' });
   });
 });

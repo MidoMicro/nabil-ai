@@ -51,7 +51,7 @@ describe('Payhip: الدفع', () => {
   it('العرض الأول: مخطوطة واحدة ويُعلَّم الإيميل؛ شراؤه مرة ثانية يُضاف ويُعلَّم للمراجعة', async () => {
     await hook(paid({ id: 'TXA', price: 150, items: [{ product_key: 'OFR1', quantity: '3' }] }));
     expect(await credits()).toBe(1); // الكمية لا تضاعف العرض
-    expect((await env.DB.prepare('SELECT offer_used FROM users WHERE email = ?').bind('buyer@uni.edu').first()).offer_used).toBe(1);
+    expect(await env.DB.prepare('SELECT offer_used, offer_credits FROM users WHERE email = ?').bind('buyer@uni.edu').first()).toMatchObject({ offer_used: 1, offer_credits: 1 });
     await hook(paid({ id: 'TXB', price: 150, items: [{ product_key: 'OFR1', quantity: '1' }] }));
     expect(await credits()).toBe(2);
     expect((await admin()).ledger[0].note).toContain('العرض الأول اشتُري مرة أخرى');

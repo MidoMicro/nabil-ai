@@ -15,7 +15,7 @@ export async function withAiContext(projectId, runId, fn) {
 }
 export const aiContext = () => ctx;
 
-/** الواجهة تسجّل نافذة التأكيد: ({ credits }) ⟵ true/false. */
+/** الواجهة تسجّل نافذة التأكيد: ({ credits, trial }) ⟵ true/false. trial: الخصم من رصيد العرض الأول (خانة أصغر). */
 export function setSlotConfirm(fn) { confirmFn = fn; }
 
 const err = (code, extra = {}) => Object.assign(new Error(code), { code, ...extra });
@@ -43,7 +43,7 @@ export async function ensureSlot(projectId, token) {
   if (st.unlimited) { slots.set(projectId, 'unlimited'); return; }
   if (st.active) { slots.set(projectId, st.slot.expiresAt); return; }
   if (!(st.credits > 0)) throw err('no_credits');
-  const ok = confirmFn ? await confirmFn({ credits: st.credits }) : false;
+  const ok = confirmFn ? await confirmFn({ credits: st.credits, trial: !!st.nextTrial }) : false;
   if (!ok) throw err('slot_declined');
   const op = await call('/v1/slot', token, { projectId, open: true });
   slots.set(projectId, op.slot.expiresAt);

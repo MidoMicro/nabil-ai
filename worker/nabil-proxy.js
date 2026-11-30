@@ -32,7 +32,7 @@ const CM_MAX_ITEMS = 400;
 const CM_MAX_CHARS = 28000;
 const AS_PROMPT_VERSION = 'assistant-1.0';
 const AUTH_VERSION = 'auth-1.1';
-const BILLING_VERSION = 'billing-1.1';
+const BILLING_VERSION = 'billing-1.2';
 const AS_MAX_CHARS = 34000;
 const AS_CHECKS = ['contextual', 'numbers', 'citation_match', 'reference_data', 'review', 'journal', 'package', 'compare', 'manual'];
 
@@ -276,9 +276,14 @@ async function identify(request, env) {
 // رصيد مخطوطة واحدة يفتح «خانة» لمشروع واحد: كل الفحوص + 20 رسالة مساعد + حتى 4 تشغيلات (الأول + 3 إعادات)
 // خلال 60 يومًا. الخصم والعدّ هنا على الخادم؛ المتصفح لا يقرر شيئًا. المخطوطات لا تصل لهذه الجداول.
 const SLOT_DAYS = 60;
+// حدود الخانة (قرار المالك 30 نوفمبر): العادية 4 تشغيلات و20 رسالة مساعد و120 طلبًا ⟵ أسوأ تكلفة ≈ 1.3 دولار.
+// خانة «العرض الأول» (1.5 دولار) أصغر: تشغيلان و10 رسائل و60 طلبًا ⟵ أسوأ تكلفة < 0.8 فلا خسارة بعد الرسوم.
 const SLOT_RUNS = 4;
-const SLOT_MAX_CALLS = 300;      // حماية من الإسراف داخل خانة واحدة (جولة كاملة ≈ 15–25 طلبًا)
+const SLOT_MAX_CALLS = 120;      // جولة كاملة ≈ 15–25 طلبًا
 const SLOT_ASSISTANT = 20;
+const TRIAL_RUNS = 2;
+const TRIAL_MAX_CALLS = 60;
+const TRIAL_ASSISTANT = 10;
 const ACADEMIC_DAILY = 30;
 const PROJECT_RE = /^[A-Za-z0-9_-]{4,64}$/;
 const SCHEMA = [
@@ -289,10 +294,21 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS payments (txn_id TEXT PRIMARY KEY, email TEXT NOT NULL, credits INTEGER NOT NULL, price INTEGER, currency TEXT, items TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, refunded_at TEXT, refunded_credits INTEGER NOT NULL DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS usage_daily (email TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, day, kind))',
 ];
+// أعمدة أُضيفت بعد إنشاء الجداول (D1 الحقيقية أُنشئت في 0.21.0): ALTER لكل عمود، ويُتجاهل «موجود من قبل»
+const MIGRATIONS = [
+  'ALTER TABLE users ADD COLUMN offer_credits INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE slots ADD COLUMN runs_max INTEGER',
+  'ALTER TABLE slots ADD COLUMN calls_max INTEGER',
+  'ALTER TABLE slots ADD COLUMN assistant_max INTEGER',
+  'ALTER TABLE slots ADD COLUMN trial INTEGER NOT NULL DEFAULT 0',
+];
 const schemaDone = new WeakSet();
 async function ensureSchema(db) {
   if (schemaDone.has(db)) return;
   await db.batch(SCHEMA.map((q) => db.prepare(q)));
+  for (const m of MIGRATIONS) {
+    try { await db.prepare(m).run(); } catch (e) { if (!/duplicate column/i.test(String(e?.message || e))) throw e; }
+  }
   schemaDone.add(db);
 }
 const nowIso = () => new Date().toISOString();
@@ -303,9 +319,10 @@ async function touchUser(db, who) {
   await db.prepare('INSERT INTO users (email, uid, created_at, last_seen) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET uid = excluded.uid, last_seen = excluded.last_seen')
     .bind(who.email, who.uid || null, t, t).run();
 }
-const getUser = (db, email) => db.prepare('SELECT email, credits, offer_used, created_at, last_seen FROM users WHERE email = ?').bind(email).first();
+const getUser = (db, email) => db.prepare('SELECT email, credits, offer_used, offer_credits, created_at, last_seen FROM users WHERE email = ?').bind(email).first();
 const getSlot = (db, email, pid) => db.prepare('SELECT * FROM slots WHERE email = ? AND project_id = ?').bind(email, pid).first();
-const slotView = (s) => (s ? { projectId: s.project_id, openedAt: s.opened_at, expiresAt: s.expires_at, runsUsed: JSON.parse(s.runs || '[]').length, runsMax: SLOT_RUNS, calls: s.calls, callsMax: SLOT_MAX_CALLS, assistant: s.assistant, assistantMax: SLOT_ASSISTANT } : null);
+const lim = (s) => ({ runs: s.runs_max ?? SLOT_RUNS, calls: s.calls_max ?? SLOT_MAX_CALLS, assistant: s.assistant_max ?? SLOT_ASSISTANT });
+const slotView = (s) => (s ? { projectId: s.project_id, openedAt: s.opened_at, expiresAt: s.expires_at, trial: !!s.trial, runsUsed: JSON.parse(s.runs || '[]').length, runsMax: lim(s).runs, calls: s.calls, callsMax: lim(s).calls, assistant: s.assistant, assistantMax: lim(s).assistant } : null);
 const isActive = (s, t = nowIso()) => !!s && s.expires_at > t;
 
 /** يفتح خانة للمشروع بخصم رصيد واحد، أو يعيد الخانة النشطة بلا خصم. */
@@ -313,16 +330,22 @@ async function openSlot(db, email, pid) {
   const t = nowIso();
   const cur = await getSlot(db, email, pid);
   if (isActive(cur, t)) return { slot: cur, charged: false };
-  const paid = await db.prepare('UPDATE users SET credits = credits - 1 WHERE email = ? AND credits >= 1').bind(email).run();
-  if (!changes(paid)) return { error: 'no_credits' };
+  // رصيد العرض الأول يُستخدم أولًا (هو تجربة المشتري)، وخانته أصغر
+  const trialPaid = await db.prepare('UPDATE users SET credits = credits - 1, offer_credits = offer_credits - 1 WHERE email = ? AND credits >= 1 AND offer_credits >= 1').bind(email).run();
+  const trial = changes(trialPaid) > 0;
+  if (!trial) {
+    const paid = await db.prepare('UPDATE users SET credits = credits - 1 WHERE email = ? AND credits >= 1').bind(email).run();
+    if (!changes(paid)) return { error: 'no_credits' };
+  }
+  const L = trial ? [TRIAL_RUNS, TRIAL_MAX_CALLS, TRIAL_ASSISTANT] : [SLOT_RUNS, SLOT_MAX_CALLS, SLOT_ASSISTANT];
   const exp = new Date(Date.now() + SLOT_DAYS * 86400000).toISOString();
-  const ins = await db.prepare("INSERT INTO slots (email, project_id, opened_at, expires_at, runs, calls, assistant) VALUES (?, ?, ?, ?, '[]', 0, 0) ON CONFLICT(email, project_id) DO UPDATE SET opened_at = excluded.opened_at, expires_at = excluded.expires_at, runs = '[]', calls = 0, assistant = 0 WHERE slots.expires_at <= ?")
-    .bind(email, pid, t, exp, t).run();
+  const ins = await db.prepare("INSERT INTO slots (email, project_id, opened_at, expires_at, runs, calls, assistant, runs_max, calls_max, assistant_max, trial) VALUES (?, ?, ?, ?, '[]', 0, 0, ?, ?, ?, ?) ON CONFLICT(email, project_id) DO UPDATE SET opened_at = excluded.opened_at, expires_at = excluded.expires_at, runs = '[]', calls = 0, assistant = 0, runs_max = excluded.runs_max, calls_max = excluded.calls_max, assistant_max = excluded.assistant_max, trial = excluded.trial WHERE slots.expires_at <= ?")
+    .bind(email, pid, t, exp, L[0], L[1], L[2], trial ? 1 : 0, t).run();
   if (!changes(ins)) { // طلبان متزامنان: الآخر فتح الخانة أولًا، فيُردّ الرصيد
-    await db.prepare('UPDATE users SET credits = credits + 1 WHERE email = ?').bind(email).run();
+    await db.prepare(`UPDATE users SET credits = credits + 1${trial ? ', offer_credits = offer_credits + 1' : ''} WHERE email = ?`).bind(email).run();
     return { slot: await getSlot(db, email, pid), charged: false };
   }
-  await db.prepare("INSERT INTO ledger (email, delta, reason, ref, created_at) VALUES (?, -1, 'slot_open', ?, ?)").bind(email, pid, t).run();
+  await db.prepare("INSERT INTO ledger (email, delta, reason, ref, note, created_at) VALUES (?, -1, 'slot_open', ?, ?, ?)").bind(email, pid, trial ? 'خانة العرض الأول' : null, t).run();
   return { slot: await getSlot(db, email, pid), charged: true };
 }
 
@@ -333,9 +356,10 @@ async function chargeProjectCall(db, email, pid, runId, assistantCall) {
     if (!s) return 'slot_required';
     if (!isActive(s)) return 'slot_expired';
     const runs = JSON.parse(s.runs || '[]');
-    if (!runs.includes(runId)) { if (runs.length >= SLOT_RUNS) return 'slot_runs_exhausted'; runs.push(runId); }
-    if (s.calls >= SLOT_MAX_CALLS) return 'slot_calls_exhausted';
-    if (assistantCall && s.assistant >= SLOT_ASSISTANT) return 'assistant_cap';
+    const L = lim(s);
+    if (!runs.includes(runId)) { if (runs.length >= L.runs) return 'slot_runs_exhausted'; runs.push(runId); }
+    if (s.calls >= L.calls) return 'slot_calls_exhausted';
+    if (assistantCall && s.assistant >= L.assistant) return 'assistant_cap';
     const r = await db.prepare('UPDATE slots SET runs = ?, calls = calls + 1, assistant = assistant + ? WHERE email = ? AND project_id = ? AND calls = ?')
       .bind(JSON.stringify(runs), assistantCall ? 1 : 0, email, pid, s.calls).run();
     if (changes(r)) return null; // نجح التحديث دون تعارض مع طلب متزامن
@@ -357,7 +381,7 @@ async function chargeAcademic(db, email) {
 async function meView(db, who) {
   const u = await getUser(db, who.email);
   const rows = (await db.prepare('SELECT * FROM slots WHERE email = ? AND expires_at > ? ORDER BY opened_at DESC LIMIT 50').bind(who.email, nowIso()).all()).results || [];
-  return { ok: true, role: who.role, email: who.email, billing: true, credits: u?.credits ?? 0, offerUsed: !!u?.offer_used, slots: rows.map(slotView), billingVersion: BILLING_VERSION };
+  return { ok: true, role: who.role, email: who.email, billing: true, credits: u?.credits ?? 0, offerUsed: !!u?.offer_used, trialCredits: u?.offer_credits ?? 0, slots: rows.map(slotView), billingVersion: BILLING_VERSION };
 }
 
 async function adminUsers(db, body) {
@@ -378,7 +402,7 @@ async function adminGrant(db, body) {
   if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 1000) return { error: 'bad_amount', status: 400 };
   const t = nowIso();
   await db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?) ON CONFLICT(email) DO NOTHING').bind(email, t).run();
-  const r = await db.prepare('UPDATE users SET credits = credits + ? WHERE email = ? AND credits + ? >= 0').bind(amount, email, amount).run();
+  const r = await db.prepare('UPDATE users SET credits = credits + ?, offer_credits = MIN(offer_credits, credits + ?) WHERE email = ? AND credits + ? >= 0').bind(amount, amount, email, amount).run();
   if (!changes(r)) return { error: 'would_go_negative', status: 400 };
   await db.prepare("INSERT INTO ledger (email, delta, reason, note, created_at) VALUES (?, ?, 'admin_grant', ?, ?)").bind(email, amount, note || null, t).run();
   const u = await getUser(db, email);
@@ -398,15 +422,15 @@ function payhipProducts(env) {
 }
 /** عدد المخطوطات لكل عنصر من عناصر الشراء، بمفتاح المنتج أو رقمه. */
 function creditsFor(items, products) {
-  let credits = 0; let offer = false; const unknown = [];
+  let credits = 0; let offer = false; let offerCredits = 0; const unknown = [];
   for (const it of Array.isArray(items) ? items : []) {
     const p = products[it?.product_key] || products[String(it?.product_id)];
     const q = Math.max(1, Math.min(100, parseInt(it?.quantity, 10) || 1));
     if (!p || !Number.isInteger(p.credits) || p.credits <= 0) { unknown.push(String(it?.product_key || it?.product_id || '?').slice(0, 40)); continue; }
     credits += p.credits * (p.offer ? 1 : q);
-    if (p.offer) offer = true;
+    if (p.offer) { offer = true; offerCredits += p.credits; }
   }
-  return { credits, offer, unknown };
+  return { credits, offer, offerCredits, unknown };
 }
 
 async function payhipWebhook(request, env, token) {
@@ -426,7 +450,7 @@ async function payhipWebhook(request, env, token) {
   const items = JSON.stringify((Array.isArray(b.items) ? b.items : []).slice(0, 20).map((i) => ({ key: i?.product_key, id: i?.product_id, name: String(i?.product_name || '').slice(0, 120), q: i?.quantity })));
 
   if (b.type === 'paid') {
-    const { credits, offer, unknown } = creditsFor(b.items, payhipProducts(env));
+    const { credits, offer, offerCredits, unknown } = creditsFor(b.items, payhipProducts(env));
     const status = unknown.length ? (credits ? 'partial_unknown' : 'unknown_product') : 'credited';
     const ins = await db.prepare('INSERT INTO payments (txn_id, email, credits, price, currency, items, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(txn_id) DO NOTHING')
       .bind(txn, email, credits, Number.isFinite(b.price) ? b.price : null, String(b.currency || '').slice(0, 8), items, status, t).run();
@@ -436,7 +460,7 @@ async function payhipWebhook(request, env, token) {
     if (offer) {
       const u = await getUser(db, email);
       if (u?.offer_used) note = [note, 'العرض الأول اشتُري مرة أخرى'].filter(Boolean).join(' · ');
-      await db.prepare('UPDATE users SET offer_used = 1 WHERE email = ?').bind(email).run();
+      await db.prepare('UPDATE users SET offer_used = 1, offer_credits = offer_credits + ? WHERE email = ?').bind(offerCredits, email).run();
     }
     if (credits > 0) await db.prepare('UPDATE users SET credits = credits + ? WHERE email = ?').bind(credits, email).run();
     await db.prepare("INSERT INTO ledger (email, delta, reason, ref, note, created_at) VALUES (?, ?, 'payhip_paid', ?, ?, ?)").bind(email, credits, txn, note, t).run();
@@ -458,7 +482,7 @@ async function payhipWebhook(request, env, token) {
     const u = await getUser(db, pay.email);
     const take = Math.min(more, u?.credits ?? 0); // ما صُرف في خانات مفتوحة لا يُسحب
     await db.prepare('UPDATE payments SET refunded_at = ?, refunded_credits = refunded_credits + ?, status = ? WHERE txn_id = ?').bind(t, more, share >= 1 ? 'refunded' : 'partially_refunded', txn).run();
-    if (take > 0) await db.prepare('UPDATE users SET credits = credits - ? WHERE email = ? AND credits >= ?').bind(take, pay.email, take).run();
+    if (take > 0) await db.prepare('UPDATE users SET credits = credits - ?, offer_credits = MIN(offer_credits, credits - ?) WHERE email = ? AND credits >= ?').bind(take, take, pay.email, take).run();
     const note = take < more ? `استُرد ${more} وكان المتاح ${take} فقط (الباقي صُرف على مشاريع)` : null;
     await db.prepare("INSERT INTO ledger (email, delta, reason, ref, note, created_at) VALUES (?, ?, 'payhip_refund', ?, ?, ?)").bind(pay.email, -take, txn, note, t).run();
     return json({ ok: true, removed: take });
@@ -539,7 +563,7 @@ export default {
       }
       const sl = await getSlot(db, id.who.email, pid);
       const u = await getUser(db, id.who.email);
-      return json({ ok: true, active: isActive(sl), slot: isActive(sl) ? slotView(sl) : null, credits: u?.credits ?? 0 }, 200, h);
+      return json({ ok: true, active: isActive(sl), slot: isActive(sl) ? slotView(sl) : null, credits: u?.credits ?? 0, nextTrial: (u?.offer_credits ?? 0) > 0 }, 200, h);
     }
     // ── احتساب طلبات الذكاء على الرصيد (قبل أي اتصال بالنموذج) ──
     if (db && id.who.role === 'user') {
