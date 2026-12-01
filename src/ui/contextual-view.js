@@ -3,6 +3,7 @@
 import { h, toast } from './dom.js';
 import { getLang, fmtDate } from './i18n.js';
 import { icon } from './icons.js';
+import { aiGate, aiGateNote, badgeText } from './ai-gate.js';
 import * as svc from './service.js';
 import { getSettings, isConnected, ensureConsent, errorText } from './academic-view.js';
 import { demoContextProvider, proxyContextProvider, CONTEXT_PROMPT_VERSION, sectionNames, needsTranslation, proxyTranslateProvider } from '../ai/contextual.js';
@@ -11,7 +12,7 @@ const S = {
   ar: {
     title: 'التحليل السياقي بالذكاء الاصطناعي',
     sub: 'يقرأ الملخص والطرق والنتائج والجداول والخاتمة معًا: اتساق الأرقام والعينة، توافق الهدف والتصميم والاستنتاج، السببية والتعميم، ادعاءات تحتاج مرجعًا، ونقص الوصف المنهجي. كل ملاحظة تمر بتحقق برمجي من موضعها ومقتطفها قبل العرض.',
-    demo: 'معاينة تجريبية — بدون ذكاء اصطناعي (قاعدة محلية واحدة: عدد المشاركين بين الملخص والنص)', live: 'سيُستخدم Claude عبر خادمك الوسيط',
+    demo: 'معاينة تجريبية — بدون ذكاء اصطناعي (قاعدة محلية واحدة: عدد المشاركين بين الملخص والنص)', live: 'سيُستخدم Claude عبر خادم Nabil AI',
     run: 'تشغيل التحليل السياقي', rerun: 'إعادة التحليل السياقي', running: 'جارٍ التحليل السياقي… قد يستغرق دقيقة.', runningN: 'جارٍ التحليل السياقي… الدفعة {i} من {n}.',
     notRun: 'لم يُشغَّل بعد على هذا التشغيل.', lastRun: 'آخر تحليل: {d} — النموذج: {m} — إصدار التعليمات: {v}',
     accepted: 'ملاحظات موثقة أُضيفت: {n}', rejectedN: 'ملاحظات حُجبت لفشل التحقق: {n}', showRejected: 'لماذا حُجبت؟',
@@ -21,7 +22,7 @@ const S = {
     confirmBatches: 'سيُرسل على {n} دفعة متتابعة ليُغطى النص كله. الملخص والخاتمة وصفحة العنوان تُرسل مع كل دفعة ليبقى التقابل بينها وبين المتن ممكنًا. التكلفة تتناسب مع عدد الدفعات.', confirmSections: 'الأقسام المرسلة: {s}',
     confirmExcluded: 'لا تُرسل أبدًا: المراجع، الإقرارات، الشكر، التمويل، الكلمات المفتاحية.',
     confirmTrunc: 'المخطوطة أطول من الحد؛ {n} موضعًا لن تُرسل ({s}). سيظهر هذا القيد في النتائج والتقرير.',
-    confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادمك الوسيط وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
+    confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادم Nabil AI وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
     trNeed: 'ملاحظات التحليل السياقي مكتوبة بـ{from}. يمكن ترجمتها إلى {to} مرة واحدة (نموذج أرخص، تكلفة أقل من سنت). الأرقام والمقتطفات تُراجع برمجيًا.', trBtn: 'ترجمة إلى {to}', trBusy: 'جارٍ الترجمة…', trDone: 'تُرجمت {n} ملاحظة.', trFailed: 'لم تُقبل ترجمة {n} ملاحظة لأنها غيّرت رقمًا أو مقتطفًا؛ بقيت بلغتها الأصلية.', trDemo: 'الترجمة تحتاج الاتصال بالخادم الوسيط (غير متاحة في المعاينة).', langAr: 'العربية', langEn: 'الإنجليزية',
     send: 'أرسل وحلّل', cancel: 'إلغاء', reasons: 'الأسباب',
     rs: { unit_not_sent: 'موضع لم يُرسل', quote_not_found: 'المقتطف غير موجود حرفيًا', bad_quote: 'مقتطف غير صالح', not_enough_evidence: 'أدلة غير كافية', number_not_in_evidence: 'رقم غير موجود في الأدلة', bad_status: 'حالة غير مسموحة', bad_category: 'فئة غير معروفة', no_fact: 'بلا واقعة', no_title: 'بلا عنوان', duplicate_of: 'مكررة مع ملاحظة برمجية', duplicate: 'مكررة', not_causal_wording: 'الصياغة متحفظة وليست سببية', calc_invalid: 'حسبة غير صالحة', calc_unknown_number: 'رقم في الحسبة غير موجود في الأدلة', calc_mismatch: 'ناتج الحسبة غير صحيح' },
@@ -29,7 +30,7 @@ const S = {
   en: {
     title: 'Contextual AI analysis',
     sub: 'Reads the abstract, methods, results, tables and conclusion together: numeric/sample consistency, aim–design–conclusion alignment, causality and generalisation, claims needing a citation, and methods gaps. Every finding is programmatically verified against its location and excerpt before display.',
-    demo: 'Demo preview — no AI (one local rule: participant count, abstract vs text)', live: 'Claude will be used via your proxy',
+    demo: 'Demo preview — no AI (one local rule: participant count, abstract vs text)', live: 'Claude will be used via the Nabil AI server',
     run: 'Run contextual analysis', rerun: 'Re-run contextual analysis', running: 'Running contextual analysis… this may take a minute.', runningN: 'Running contextual analysis… batch {i} of {n}.',
     notRun: 'Not run yet for this run.', lastRun: 'Last analysis: {d} — model: {m} — prompt version: {v}',
     accepted: 'Verified findings added: {n}', rejectedN: 'Findings withheld (verification failed): {n}', showRejected: 'Why withheld?',
@@ -39,7 +40,7 @@ const S = {
     confirmBatches: 'Sent in {n} consecutive batches so the whole text is covered. The abstract, conclusion and front matter go with every batch so cross-section comparison stays possible. Cost scales with the number of batches.', confirmSections: 'Sections sent: {s}',
     confirmExcluded: 'Never sent: references, declarations, acknowledgements, funding, keywords.',
     confirmTrunc: 'The manuscript exceeds the limit; {n} location(s) will not be sent ({s}). This limit will appear in the results and report.',
-    confirmPolicy: 'Text is sent to the Claude API (Anthropic) via your proxy; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
+    confirmPolicy: 'Text is sent to the Claude API (Anthropic) via the Nabil AI server; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
     trNeed: 'Contextual findings are written in {from}. You can translate them to {to} once (cheaper model, under one cent). Numbers and excerpts are checked programmatically.', trBtn: 'Translate to {to}', trBusy: 'Translating…', trDone: '{n} finding(s) translated.', trFailed: '{n} translation(s) rejected for changing a number or excerpt; kept in the original language.', trDemo: 'Translation needs the proxy connection (not available in the preview).', langAr: 'Arabic', langEn: 'English',
     send: 'Send and analyse', cancel: 'Cancel', reasons: 'Reasons',
     rs: { unit_not_sent: 'location not sent', quote_not_found: 'excerpt not found verbatim', bad_quote: 'invalid excerpt', not_enough_evidence: 'not enough evidence', number_not_in_evidence: 'number not in evidence', bad_status: 'status not allowed', bad_category: 'unknown category', no_fact: 'no fact', no_title: 'no title', duplicate_of: 'duplicates a programmatic finding', duplicate: 'duplicate', not_causal_wording: 'hedged wording, not causal', calc_invalid: 'invalid calculation', calc_unknown_number: 'number in calculation not in evidence', calc_mismatch: 'calculation result is wrong' },
@@ -98,11 +99,12 @@ export function contextualCard(p, run, rerender) {
     h('div', { class: 'row between wrap' },
       h('div', {},
         h('h3', {}, icon('sparkle', 18), ' ', C('title')),
-        h('div', { class: `badge ${live ? 'badge-safe' : 'badge-dev'}` }, live ? C('live') : C('demo')),
+        h('div', { class: `badge ${live ? 'badge-safe' : 'badge-dev'}` }, badgeText(p, live, C('live'), C('demo'))),
       ),
-      h('button', { class: 'btn btn-accent', disabled: busy.on, onclick: go }, icon('play', 16), ctx && !ctx.failed ? C('rerun') : C('run')),
+      aiGate(p) || h('button', { class: 'btn btn-accent', disabled: busy.on, onclick: go }, icon('play', 16), ctx && !ctx.failed ? C('rerun') : C('run')),
     ),
     h('p', { class: 'muted small' }, C('sub')),
+    aiGateNote(p),
     busy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, busy.n > 1 ? C('runningN', { i: busy.i, n: busy.n }) : C('running'))),
     !ctx && !busy.on && h('div', { class: 'small muted' }, C('notRun')),
     ctx?.failed && h('div', { class: 'alert alert-err small' }, C('failed', { e: ctx.failed })),

@@ -3,6 +3,7 @@
 // العددية بين الملخص والمتن والجداول (ظهر على مخطوطة حقيقية).
 import { h, toast } from './dom.js';
 import { icon } from './icons.js';
+import { aiGate, aiGateNote, badgeText } from './ai-gate.js';
 import { getLang, fmtDate } from './i18n.js';
 import * as svc from './service.js';
 import { proxyContextProvider } from '../ai/contextual.js';
@@ -12,7 +13,7 @@ const T = {
   ar: {
     title: 'اتساق الأرقام عبر المخطوطة',
     sub: 'يرسل من كل موضع جمله الحاملة للأرقام فقط — من المخطوطة كلها في طلب واحد — ليقارن القيم المتباعدة التي لا تجتمع في دفعة واحدة من التحليل السياقي. لا يحكم على نقص أو غياب، ولا يفحص المواضع الخالية من الأرقام.',
-    live: 'سيُستخدم Claude عبر خادمك الوسيط', demo: 'يحتاج الاتصال بالخادم الوسيط',
+    live: 'سيُستخدم Claude عبر خادم Nabil AI', demo: 'يحتاج الاتصال بالخادم الوسيط',
     run: 'فحص اتساق الأرقام', rerun: 'إعادة فحص الأرقام', running: 'جارٍ فحص الأرقام… قد يستغرق دقيقة.',
     notRun: 'لم يُشغَّل بعد على هذا التشغيل.',
     lastRun: 'آخر فحص: {d} — النموذج: {m} — إصدار التعليمات: {v}',
@@ -23,13 +24,13 @@ const T = {
     confirmUnits: '{n} موضعًا يحمل أرقامًا من {w} — نحو {c} حرف، في طلب واحد',
     confirmWhy: 'الغرض مقارنة قيمة في الملخص بقيمة في المتن أو في جدول. المواضع الخالية من الأرقام لا تُرسل.',
     confirmTrunc: 'المواضع أكثر من الحد؛ {n} موضعًا لن يُرسل. سيظهر هذا القيد في النتائج والتقرير.',
-    confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادمك الوسيط وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
+    confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادم Nabil AI وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
     send: 'أرسل وافحص', cancel: 'إلغاء',
   },
   en: {
     title: 'Numeric consistency across the manuscript',
     sub: 'Sends each location’s number-bearing sentences only — from the whole manuscript in one request — to compare values that sit far apart and never meet in a single contextual batch. It makes no judgement about missing content and does not check locations without numbers.',
-    live: 'Claude will be used via your proxy', demo: 'Needs the proxy connection',
+    live: 'Claude will be used via the Nabil AI server', demo: 'Needs the proxy connection',
     run: 'Check numeric consistency', rerun: 'Re-check numbers', running: 'Checking numbers… this may take a minute.',
     notRun: 'Not run yet for this run.',
     lastRun: 'Last check: {d} — model: {m} — prompt version: {v}',
@@ -40,7 +41,7 @@ const T = {
     confirmUnits: '{n} number-bearing locations of {w} — about {c} characters, in one request',
     confirmWhy: 'The purpose is to compare a value in the abstract with a value in the body or a table. Locations without numbers are not sent.',
     confirmTrunc: 'More locations than the limit; {n} will not be sent. This limit appears in the results and the report.',
-    confirmPolicy: 'Text is sent to the Claude API (Anthropic) through your proxy, under the provider’s policy. Do not send a manuscript containing patient data or identifying information.',
+    confirmPolicy: 'Text is sent to the Claude API (Anthropic) through the Nabil AI proxy, under the provider’s policy. Do not send a manuscript containing patient data or identifying information.',
     send: 'Send and check', cancel: 'Cancel',
   },
 };
@@ -104,11 +105,12 @@ export function numbersCard(p, run, rerender) {
     h('div', { class: 'row between wrap' },
       h('div', {},
         h('h3', {}, icon('sparkle', 18), ' ', C('title')),
-        h('div', { class: `badge ${live ? 'badge-safe' : 'badge-dev'}` }, live ? C('live') : C('demo')),
+        h('div', { class: `badge ${live ? 'badge-safe' : 'badge-dev'}` }, badgeText(p, live, C('live'), C('demo'))),
       ),
-      h('button', { class: 'btn btn-accent', disabled: busy.on || !live, onclick: go }, icon('play', 16), st && !st.failed ? C('rerun') : C('run')),
+      aiGate(p) || h('button', { class: 'btn btn-accent', disabled: busy.on || !live, onclick: go }, icon('play', 16), st && !st.failed ? C('rerun') : C('run')),
     ),
     h('p', { class: 'muted small' }, C('sub')),
+    aiGateNote(p),
     busy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, C('running'))),
     !st && !busy.on && h('div', { class: 'small muted' }, C('notRun')),
     st?.failed && h('div', { class: 'alert alert-err small' }, C('failed', { e: st.failed })),

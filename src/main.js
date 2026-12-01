@@ -17,9 +17,11 @@ import { referenceCheckCard } from './ui/reference-check-view.js';
 import { compareView } from './ui/compare-view.js';
 import { assistantCard } from './ui/assistant-view.js';
 import { accountsEnabled } from './net/firebase-config.js';
+import { homeSections } from './ui/home-view.js';
+import { fetchMe } from './net/billing.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.22.2';
+const APP_VERSION = '0.23.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -37,6 +39,24 @@ const ui = { filters: { path: 'all', status: 'all', priority: 'all', follow: 'al
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* */ } };
 
+// شريحة الحساب في الشريط العلوي: «دخول» للزائر، و«رصيدك» لمن دخل. الرصيد يُطلب مرة لكل فتح للصفحة.
+let creditsCache = null;
+function accountChip() {
+  if (!accountsEnabled()) return null;
+  const acc = cachedAccount();
+  if (!acc) return h('a', { class: 'btn btn-primary btn-sm chip-signin', href: '#settings' }, icon('user', 16), t('signIn'));
+  const show = (v) => (typeof v === 'number' ? t('creditsChip').replace('{n}', v) : t('account'));
+  const label = h('span', {}, show(creditsCache));
+  if (creditsCache == null) {
+    creditsCache = 'loading';
+    (async () => {
+      try { const { idToken } = await import('./net/account.js'); const tk = await idToken(); const me = tk ? await fetchMe(tk) : null; creditsCache = me && !me.unlimited ? me.credits : 'none'; } catch { creditsCache = 'none'; }
+      label.textContent = show(creditsCache);
+    })();
+  }
+  return h('a', { class: 'acct-chip', href: '#settings', title: acc.email }, icon('credit', 16), label);
+}
+
 // ================= الهيكل العام: شريط علوي + شريط خدمات جانبي (جهة البداية) =================
 function shell(...content) {
   clear(app);
@@ -45,7 +65,8 @@ function shell(...content) {
     h('header', { class: 'topbar' },
       h('a', { class: 'brand', href: '#home' }, brandMark(), h('span', { class: 'brand-text' }, h('strong', {}, 'Nabil AI'), h('small', {}, t('appTagline')))),
       h('div', { class: 'badges' },
-        h('span', { class: 'badge badge-dev' }, t('devBadge')),
+        import.meta.env.DEV && h('span', { class: 'badge badge-dev' }, t('devBadge')),
+        accountChip(),
         h('span', { class: 'badge badge-safe', title: t('safeTitle') }, icon('shield', 14), t('safeBadge')),
         h('button', { class: 'lang-btn', onclick: switchLang, title: t('langSwitchTitle'), lang: getLang() === 'ar' ? 'en' : 'ar' }, icon('globe', 16), t('langSwitch')),
       ),
@@ -149,32 +170,17 @@ async function viewHome() {
   ui.view = 'home';
   const persistent = await svc.db.ready();
   const projects = await svc.listProjects();
-  shell(
-    !persistent && h('div', { class: 'alert alert-warn' }, t('noPersist')),
-    h('section', { class: 'hero' },
-      h('div', { class: 'hero-text' },
-        h('h1', {}, t('heroTitle')),
-        h('p', { class: 'muted' }, t('heroText')),
-        h('div', { class: 'row gap wrap' },
-          h('a', { class: 'btn btn-primary', href: '#new' }, icon('plus', 18), t('newProject')),
-          h('button', { class: 'btn', onclick: () => createDemo() }, icon('flask', 18), t('tryDemo')),
-          h('button', { class: 'btn btn-ghost', onclick: openGuide }, icon('map', 18), t('howItWorks')),
-        ),
-        h('p', { class: 'muted small' }, icon('shield', 14), ' ', t('homePrivacy'), ' ', h('a', { href: '#privacy' }, t('homePrivacyLink'))),
-      ),
-      h('ol', { class: 'mini-flow', 'aria-hidden': 'true' }, t('steps').map(([title], i) => h('li', {}, h('span', { class: 'mini-num' }, String(i + 1)), h('span', { class: 'mini-ico' }, icon(STEP_ICONS[i], 18)), h('span', {}, title)))),
-    ),
-    h('section', {},
-      h('h2', {}, t('myProjects')),
-      projects.length
-        ? h('div', { class: 'grid' }, projects.map((p) => h('a', { class: 'card card-link', href: `#p-${p.id}` },
-          h('div', { class: 'row between' }, h('strong', { dir: 'auto' }, p.name), p.synthetic && h('span', { class: 'badge badge-dev' }, t('synthetic'))),
-          h('div', { class: 'muted small', dir: 'auto' }, `${tx(ARTICLE_TYPES[p.articleType])}${p.journal ? ' · ' + p.journal : ''}`),
-          h('div', { class: 'muted small' }, `${t('updated')}: ${fmtDate(p.updatedAt)} · ${p.runIds.length} ${t('runs')}`),
-        )))
-        : firstRun(),
-    ),
+  const projectsSection = h('section', { class: 'home-sec', 'data-count': String(projects.length) },
+    h('div', { class: 'sec-head row between wrap' }, h('h2', {}, t('myProjects')), projects.length ? h('a', { class: 'btn btn-primary btn-sm', href: '#new' }, icon('plus', 16), t('newProject')) : null),
+    projects.length
+      ? h('div', { class: 'grid' }, projects.map((p) => h('a', { class: 'card card-link proj-card', href: `#p-${p.id}` },
+        h('div', { class: 'row between' }, h('strong', { dir: 'auto' }, p.name), p.synthetic && h('span', { class: 'badge badge-dev' }, t('synthetic'))),
+        h('div', { class: 'muted small', dir: 'auto' }, `${tx(ARTICLE_TYPES[p.articleType])}${p.journal ? ' · ' + p.journal : ''}`),
+        h('div', { class: 'muted small' }, `${t('updated')}: ${fmtDate(p.updatedAt)} · ${p.runIds.length} ${t('runs')}`),
+      )))
+      : h('div', { class: 'empty' }, t('noProjects')),
   );
+  shell(...homeSections({ projectsSection, onDemo: () => createDemo(), persistentWarning: !persistent && h('div', { class: 'alert alert-warn' }, t('noPersist')) }));
 }
 
 function viewBackup() {
@@ -662,7 +668,7 @@ async function render() {
 
 // الحساب: تُحمَّل مكتبة الدخول فقط لمن دخل من قبل أو فتح رابط الدخول من الإيميل
 if (accountsEnabled()) {
-  onAccountChange(() => route());
+  onAccountChange(() => { creditsCache = null; route(); });
   if (cachedAccount() || /[?&](oobCode|apiKey)=/.test(location.search)) initAccount().catch((e) => console.error('account', e?.code || e));
 }
 

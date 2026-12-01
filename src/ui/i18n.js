@@ -5,7 +5,7 @@ const T = {
   ar: {
     appTagline: 'مساعد أكاديمي لمراجعة المخطوطات وتجهيزها للنشر',
     devBadge: 'نسخة تطوير',
-    safeBadge: 'المعالجة على جهازك',
+    safeBadge: 'المعالجة على جهازك', signIn: 'دخول', account: 'حسابي', creditsChip: 'رصيدك: {n}',
     safeTitle: 'لا تُرسل الملفات إلى أي خادم. القراءة والفحص يتمان داخل هذا المتصفح.',
     footer: 'الفحوص البرمجية تتم على جهازك، والملفات تُحفظ في هذا المتصفح فقط. فحوص الذكاء الاصطناعي لا تعمل إلا بضغطة منك وبعد موافقتك.',
     langSwitch: 'English', langSwitchShort: 'EN', langSwitchTitle: 'Switch to English',
@@ -76,7 +76,7 @@ const T = {
   en: {
     appTagline: 'An academic assistant for reviewing manuscripts and preparing them for publication',
     devBadge: 'Development build',
-    safeBadge: 'Processed on your device',
+    safeBadge: 'Processed on your device', signIn: 'Sign in', account: 'My account', creditsChip: 'Credits: {n}',
     safeTitle: 'Files are never sent to a server. Reading and checking happen inside this browser.',
     footer: 'Programmatic checks run on your device; files stay in this browser. AI checks run only when you click, after your consent.',
     langSwitch: 'العربية', langSwitchShort: 'ع', langSwitchTitle: 'التبديل إلى العربية',

@@ -4,6 +4,7 @@
 import { h, toast } from './dom.js';
 import { getLang, fmtDate } from './i18n.js';
 import { icon } from './icons.js';
+import { aiGate, aiGateNote, badgeText } from './ai-gate.js';
 import * as svc from './service.js';
 import { getSettings, isConnected, ensureConsent, errorText } from './academic-view.js';
 import { demoCiteMatchProvider, proxyCiteMatchProvider, CITEMATCH_PROMPT_VERSION } from '../ai/citation-match.js';
@@ -13,7 +14,7 @@ const S = {
     title: 'تطابق الاستشهاد مع المرجع',
     sub: 'يربط كل جملة تحمل إحالة رقمية بالمرجع الذي استشهدت به، ويبحث عن تعارض واضح في الموضوع. الحكم على بيانات المرجع في القائمة فقط، لا على نص المقال المرجعي، فهو قرينة لا إثبات. كل ملاحظة تخرج بحالة «يحتاج تحققًا».',
     demo: 'معاينة تجريبية — الأزواج تُبنى برمجيًا ولا يصدر أي حكم بدون ذكاء اصطناعي',
-    live: 'سيُستخدم Claude عبر خادمك الوسيط',
+    live: 'سيُستخدم Claude عبر خادم Nabil AI',
     run: 'فحص تطابق الاستشهادات', rerun: 'إعادة فحص التطابق', running: 'جارٍ فحص التطابق… قد يستغرق دقيقة.', runningN: 'جارٍ فحص التطابق… الدفعة {i} من {n}.',
     varyNote: 'هذا الفحص يرشّح أزواجًا للمراجعة، وليس جردًا نهائيًا: إعادة التشغيل قد تعطي قائمة مختلفة قليلًا. راجع كل ملاحظة في المصدر الأصلي.',
     notRun: 'لم يُشغَّل بعد على هذا التشغيل.',
@@ -28,7 +29,7 @@ const S = {
     confirmBatches: 'سيُرسل على {n} دفعة متتابعة لتُفحص كل الأزواج. التكلفة تتناسب مع عدد الدفعات.',
     confirmExcluded: 'لا يُرسل: بقية المخطوطة، ولا بيانات المؤلفين، ولا نص المقالات المرجعية.',
     confirmTrunc: 'عدد الأزواج أكبر من الحد؛ {n} زوجًا لن يُرسل. سيظهر هذا القيد في النتائج والتقرير.',
-    confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادمك الوسيط وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
+    confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادم Nabil AI وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
     send: 'أرسل وافحص', cancel: 'إلغاء',
     rs: { key_not_sent: 'زوج لم يُرسل', key_mismatch: 'معرّف غير مطابق', quote_not_verbatim: 'المقتطف غير حرفي', no_quote: 'بلا مقتطف', no_reason: 'بلا سبب', topic_not_in_reference: 'موضوع غير موجود في بيانات المرجع', duplicate: 'مكرر', missing: 'حكم ناقص', verdict_not_allowed: 'حكم غير مسموح', unit_not_sent: 'موضع لم يُرسل', quote_not_found: 'المقتطف غير موجود حرفيًا' },
   },
@@ -36,7 +37,7 @@ const S = {
     title: 'Citation–reference match',
     sub: 'Links every sentence carrying a numeric citation to the reference it cites and looks for a clear subject conflict. Judged on the reference entry in the list only, not on the cited article’s text, so it is an indication rather than proof. Every finding comes out as “needs verification”.',
     demo: 'Demo preview — pairs are built programmatically and no judgement is produced without AI',
-    live: 'Claude will be used via your proxy',
+    live: 'Claude will be used via the Nabil AI server',
     run: 'Check citation matches', rerun: 'Re-check citation matches', running: 'Checking citation matches… this may take a minute.', runningN: 'Checking citation matches… batch {i} of {n}.',
     varyNote: 'This check flags pairs for review, not a final inventory: re-running may give a slightly different list. Verify each finding against the original source.',
     notRun: 'Not run yet for this run.',
@@ -51,7 +52,7 @@ const S = {
     confirmBatches: 'Sent in {n} consecutive batches so every pair is checked. Cost scales with the number of batches.',
     confirmExcluded: 'Not sent: the rest of the manuscript, author details, or the text of the cited articles.',
     confirmTrunc: 'There are more pairs than the limit; {n} pair(s) will not be sent. This limit will appear in the results and report.',
-    confirmPolicy: 'Text is sent to the Claude API (Anthropic) via your proxy; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
+    confirmPolicy: 'Text is sent to the Claude API (Anthropic) via the Nabil AI server; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
     send: 'Send and check', cancel: 'Cancel',
     rs: { key_not_sent: 'pair not sent', key_mismatch: 'id mismatch', quote_not_verbatim: 'excerpt not verbatim', no_quote: 'no excerpt', no_reason: 'no reason', topic_not_in_reference: 'topic not in the reference entry', duplicate: 'duplicate', missing: 'missing judgement', verdict_not_allowed: 'verdict not allowed', unit_not_sent: 'location not sent', quote_not_found: 'excerpt not found verbatim' },
   },
@@ -110,11 +111,12 @@ export function citationMatchCard(p, run, rerender) {
     h('div', { class: 'row between wrap' },
       h('div', {},
         h('h3', {}, icon('sparkle', 18), ' ', C('title')),
-        h('div', { class: `badge ${live ? 'badge-safe' : 'badge-dev'}` }, live ? C('live') : C('demo')),
+        h('div', { class: `badge ${live ? 'badge-safe' : 'badge-dev'}` }, badgeText(p, live, C('live'), C('demo'))),
       ),
-      h('button', { class: 'btn btn-accent', disabled: busy.on, onclick: go }, icon('play', 16), cm && !cm.failed ? C('rerun') : C('run')),
+      aiGate(p) || h('button', { class: 'btn btn-accent', disabled: busy.on, onclick: go }, icon('play', 16), cm && !cm.failed ? C('rerun') : C('run')),
     ),
     h('p', { class: 'muted small' }, C('sub')),
+    aiGateNote(p),
     busy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, busy.n > 1 ? C('runningN', { i: busy.i, n: busy.n }) : C('running'))),
     !cm && !busy.on && h('div', { class: 'small muted' }, C('notRun')),
     cm?.failed && h('div', { class: 'alert alert-err small' }, C('failed', { e: cm.failed })),

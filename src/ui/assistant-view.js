@@ -5,6 +5,7 @@
 import { h, toast } from './dom.js';
 import { getLang, fmtDate } from './i18n.js';
 import { icon } from './icons.js';
+import { aiGate, badgeText } from './ai-gate.js';
 import * as svc from './service.js';
 import { getSettings, isConnected, ensureConsent, errorText } from './academic-view.js';
 import { demoAssistantProvider, proxyAssistantProvider, buildAssistantPacket, NEEDED_CHECKS, ID_RE, MAX_QUESTION } from '../ai/assistant.js';
@@ -13,7 +14,7 @@ const S = {
   ar: {
     title: 'اسأل عن نتائج هذا التشغيل',
     sub: 'يجيب من الملاحظات الموجودة وجدول الفحوص فقط: يشرح سبب ظهور ملاحظة، ويجمع الملاحظات المتشابهة، ويرتبها، ويصوغ مسودة رد مرتبطة بملاحظة. لا يقرأ المخطوطة كاملة، ولا يُنشئ ملاحظة جديدة، ولا يحكم بجاهزية المخطوطة، ولا يغيّر أي حالة أو ملف.',
-    demo: 'معاينة تجريبية — قواعد محلية بسيطة بلا ذكاء اصطناعي، لعرض الطريقة فقط', live: 'سيُستخدم Claude عبر خادمك الوسيط',
+    demo: 'معاينة تجريبية — قواعد محلية بسيطة بلا ذكاء اصطناعي، لعرض الطريقة فقط', live: 'سيُستخدم Claude عبر خادم Nabil AI',
     left: 'المتبقي لهذا المشروع: {n} من {cap} رسالة', capReached: 'بلغت الحد الأقصى ({cap} رسالة) لهذا المشروع. لن يُرسل أي طلب آخر من هذه البطاقة.',
     capWhy: 'السقف يحمي رصيد حسابك: كل رسالة تكلّف طلبًا للذكاء الاصطناعي، حتى الرد الذي يرفضه التحقق.',
     ph: 'اكتب سؤالك عن الملاحظات… مثال: لماذا ظهرت هذه الملاحظة؟', send: 'أرسل', sending: 'جارٍ إعداد رد موثّق…',
@@ -35,7 +36,7 @@ const S = {
     cHistory: 'سؤالك وآخر رسائل المحادثة',
     cNot: 'لا يُرسل: المخطوطة كاملة، ولا ملاحظاتك الشخصية على الملاحظات.',
     cSize: 'نحو {c} حرف للسؤال الواحد.',
-    cPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادمك الوسيط وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
+    cPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادم Nabil AI وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
     ok: 'موافق', cancel: 'إلغاء',
     rs: {
       empty: 'رد فارغ', bad_scope: 'نوع رد غير معروف', unknown_check: 'فحص غير معروف', out_without_check: 'قال إن السؤال خارج النطاق ولم يسمِّ الفحص اللازم',
@@ -47,7 +48,7 @@ const S = {
   en: {
     title: 'Ask about this run’s results',
     sub: 'Answers from the existing findings and the checks table only: explains why a finding was raised, groups and orders findings, and drafts a reply tied to one finding. It does not read the whole manuscript, create new findings, judge whether the manuscript is ready, or change any status or file.',
-    demo: 'Demo preview — simple local rules, no AI, to show the workflow only', live: 'Claude will be used via your proxy',
+    demo: 'Demo preview — simple local rules, no AI, to show the workflow only', live: 'Claude will be used via the Nabil AI server',
     left: 'Left for this project: {n} of {cap} messages', capReached: 'You have reached the limit ({cap} messages) for this project. No further request will be sent from this card.',
     capWhy: 'The limit protects your account balance: every message costs an AI request, even a reply the verifier rejects.',
     ph: 'Ask about the findings… e.g. why was this finding raised?', send: 'Send', sending: 'Preparing a verified reply…',
@@ -69,7 +70,7 @@ const S = {
     cHistory: 'Your question and the latest messages of the conversation',
     cNot: 'Not sent: the whole manuscript, or your personal notes on findings.',
     cSize: 'About {c} characters per question.',
-    cPolicy: 'Text is sent to the Claude API (Anthropic) via your proxy; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
+    cPolicy: 'Text is sent to the Claude API (Anthropic) via the Nabil AI server; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
     ok: 'Agree', cancel: 'Cancel',
     rs: {
       empty: 'empty reply', bad_scope: 'unknown reply type', unknown_check: 'unknown check', out_without_check: 'said out of scope without naming the check',
@@ -152,6 +153,7 @@ export function assistantCard(p, run, rerender, openFinding) {
   const capped = usage.left <= 0;
 
   const send = async () => {
+    if (aiGate(p)) { location.hash = '#settings'; return; } // زائر غير داخل في مشروع حقيقي: لا معاينة توهم بأنها ذكاء اصطناعي
     const q = state.draft.trim();
     if (state.busy || capped) return;
     if (!q) { toast(C('empty'), 'err'); return; }
@@ -181,7 +183,7 @@ export function assistantCard(p, run, rerender, openFinding) {
     h('div', { class: 'row between wrap' },
       h('div', {},
         h('h3', {}, icon('sparkle', 18), ' ', C('title')),
-        h('div', { class: `badge ${live ? 'badge-safe' : 'badge-dev'}` }, live ? C('live') : C('demo'))),
+        h('div', { class: `badge ${live ? 'badge-safe' : 'badge-dev'}` }, badgeText(p, live, C('live'), C('demo')))),
       h('div', { class: `small ${capped ? 'strong' : 'muted'}` }, C('left', { n: usage.left, cap: usage.cap })),
     ),
     h('p', { class: 'muted small' }, C('sub')),
@@ -195,7 +197,7 @@ export function assistantCard(p, run, rerender, openFinding) {
           h('textarea', { class: 'ask-input', rows: 2, dir: 'auto', maxlength: MAX_QUESTION, placeholder: C('ph'), value: state.draft, disabled: state.busy,
             oninput: (e) => { state.draft = e.target.value; },
             onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } } }),
-          h('button', { class: 'btn btn-primary', disabled: state.busy, onclick: send }, icon('play', 16), C('send'))),
+          aiGate(p) || h('button', { class: 'btn btn-primary', disabled: state.busy, onclick: send }, icon('play', 16), C('send'))),
         turns.length === 0 && h('div', { class: 'row gap wrap small' }, h('span', { class: 'muted' }, C('examples')),
           C('ex').map((x) => h('button', { class: 'chip', onclick: () => { state.draft = x; rerender(); } }, x))),
         h('div', { class: 'muted small' }, C('capWhy')),

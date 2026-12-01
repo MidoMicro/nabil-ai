@@ -3,6 +3,7 @@ import { h, download, toast } from './dom.js';
 import * as svc from './service.js';
 import { getLang, fmtDate } from './i18n.js';
 import { icon } from './icons.js';
+import { aiGate, aiGateNote } from './ai-gate.js';
 import { colorLegend } from './color-legend.js';
 import { STATUS } from '../engine/model.js';
 import { getSettings, isConnected, ensureConsent, errorText } from './academic-view.js';
@@ -25,10 +26,10 @@ const S = {
     dlClean: 'النسخة النظيفة (Word)', dlReview: 'نسخة المراجعة الملوّنة (Word)', dlLog: 'سجل التغييرات (Word)', dlMissing: 'الملف غير موجود في هذا المتصفح.',
     applyVerify: 'التحقق بعد التطبيق: {s}', applyPass: 'اجتاز كل الفحوص', applyFail: 'لم يجتز: {x}',
     dTitle: 'مسودات الردود المقترحة', dSub: 'لكل تعليق: رد مهني مقترح، واقتراح تعديل في المخطوطة إن أمكن، وسؤال لك عند نقص البيانات. لا يُستخدم أي اقتراح إلا بعد قبولك. البرنامج يحجب أي مسودة تدّعي تنفيذ تعديل غير موجود أو تذكر رقمًا أو شكلًا من خارج المصادر.',
-    dLang: 'لغة الردود', dAuto: 'تلقائي (لغة التعليقات)', dRun: 'اقترح ردودًا', dRerun: 'أعد الاقتراح', dBusy: 'جارٍ إعداد المسودات… قد يستغرق دقيقة.', dDemo: 'معاينة تجريبية — قوالب ثابتة بدون ذكاء اصطناعي', dLive: 'سيُستخدم Claude عبر خادمك الوسيط',
+    dLang: 'لغة الردود', dAuto: 'تلقائي (لغة التعليقات)', dRun: 'اقترح ردودًا', dRerun: 'أعد الاقتراح', dBusy: 'جارٍ إعداد المسودات… قد يستغرق دقيقة.', dDemo: 'معاينة تجريبية — قوالب ثابتة بدون ذكاء اصطناعي', dLive: 'سيُستخدم Claude عبر خادم Nabil AI',
     dMeta: 'آخر اقتراح: {d} — النموذج: {m} — مقبولة برمجيًا: {a}، محجوبة: {r}', dReply: 'الرد المقترح', dEdit: 'اقتراح تعديل المخطوطة', dCur: 'الحالي', dProp: 'المقترح', dQ: 'سؤال للمؤلف',
     dAccept: 'استخدم هذا الرد', dReject: 'ارفض', dAccepted: 'مقبول — سيُستخدم في الخطاب', dRejected: 'مرفوض', dBlocked: 'محجوبة', dPlace: 'فيها خانات بين [ ] تحتاج إكمالك قبل الإرسال.',
-    dConfirm: 'سيُرسل إلى Claude عبر خادمك الوسيط: {n} تعليقًا مع ردودك ونحو {p} فقرة ذات صلة من النسخة المعدلة (≈ {c} حرف). لا تُرسل المراجع ولا الملفات كاملة.', dSend: 'أرسل', dCancel: 'إلغاء',
+    dConfirm: 'سيُرسل إلى Claude عبر خادم Nabil AI: {n} تعليقًا مع ردودك ونحو {p} فقرة ذات صلة من النسخة المعدلة (≈ {c} حرف). لا تُرسل المراجع ولا الملفات كاملة.', dSend: 'أرسل', dCancel: 'إلغاء',
     rs: { claims_unverified_action: 'تدّعي تنفيذ تعديل غير موجود في النسخة المعدلة', number_not_in_sources: 'رقم غير موجود في المصادر', unknown_figure: 'شكل غير موجود', unknown_table: 'جدول غير موجود', edit_unit_not_sent: 'موضع تعديل لم يُرسل', edit_quote_not_found: 'النص الحالي غير موجود حرفيًا', edit_empty: 'تعديل فارغ', edit_number_not_in_sources: 'رقم جديد في التعديل', empty: 'فارغة', missing: 'لم يرجع المزود مسودة', wrong_language: 'بلغة غير المطلوبة' },
   },
   en: {
@@ -47,10 +48,10 @@ const S = {
     dlClean: 'Clean copy (Word)', dlReview: 'Review copy, colour-marked (Word)', dlLog: 'Change log (Word)', dlMissing: 'File not found in this browser.',
     applyVerify: 'Post-apply verification: {s}', applyPass: 'all checks passed', applyFail: 'did not pass: {x}',
     dTitle: 'Suggested reply drafts', dSub: 'For each comment: a suggested professional reply, a manuscript edit where possible, and a question for you when data is missing. Nothing is used until you accept it. Drafts that claim a change not in the revised version, or cite a number, figure or table not in the sources, are withheld.',
-    dLang: 'Reply language', dAuto: 'Auto (comments’ language)', dRun: 'Suggest replies', dRerun: 'Suggest again', dBusy: 'Preparing drafts… this may take a minute.', dDemo: 'Demo preview — fixed templates, no AI', dLive: 'Claude will be used via your proxy',
+    dLang: 'Reply language', dAuto: 'Auto (comments’ language)', dRun: 'Suggest replies', dRerun: 'Suggest again', dBusy: 'Preparing drafts… this may take a minute.', dDemo: 'Demo preview — fixed templates, no AI', dLive: 'Claude will be used via the Nabil AI server',
     dMeta: 'Last run: {d} — model: {m} — passed checks: {a}, withheld: {r}', dReply: 'Suggested reply', dEdit: 'Suggested manuscript edit', dCur: 'Current', dProp: 'Proposed', dQ: 'Question for the author',
     dAccept: 'Use this reply', dReject: 'Reject', dAccepted: 'Accepted — will be used in the letter', dRejected: 'Rejected', dBlocked: 'Withheld', dPlace: 'Contains [ ] placeholders you must complete before sending.',
-    dConfirm: 'Will be sent to Claude via your proxy: {n} comment(s) with your replies and about {p} related paragraph(s) from the revised version (≈ {c} characters). References and whole files are not sent.', dSend: 'Send', dCancel: 'Cancel',
+    dConfirm: 'Will be sent to Claude via the Nabil AI server: {n} comment(s) with your replies and about {p} related paragraph(s) from the revised version (≈ {c} characters). References and whole files are not sent.', dSend: 'Send', dCancel: 'Cancel',
     rs: { claims_unverified_action: 'claims a change not found in the revised version', number_not_in_sources: 'number not in the sources', unknown_figure: 'unknown figure', unknown_table: 'unknown table', edit_unit_not_sent: 'edit location not sent', edit_quote_not_found: 'current text not found verbatim', edit_empty: 'empty edit', edit_number_not_in_sources: 'new number in edit', empty: 'empty', missing: 'no draft returned', wrong_language: 'wrong language' },
   },
 };
@@ -146,7 +147,7 @@ function draftsSection(p, run, rerender) {
       h('div', { class: 'row gap' },
         h('select', { 'aria-label': C('dLang'), onchange: (e) => { dLang.v = e.target.value; } },
           [['auto', C('dAuto')], ['en', 'English'], ['ar', 'العربية']].map(([v, l]) => h('option', { value: v, selected: dLang.v === v }, `${C('dLang')}: ${l}`))),
-        h('button', { class: 'btn btn-accent', disabled: dBusy.on, onclick: go }, icon('play', 16), meta ? C('dRerun') : C('dRun'))),
+        aiGate(p) || h('button', { class: 'btn btn-accent', disabled: dBusy.on, onclick: go }, icon('play', 16), meta ? C('dRerun') : C('dRun'))),
     ),
     h('p', { class: 'muted small' }, C('dSub')),
     dBusy.on && h('div', { class: 'row gap' }, h('div', { class: 'spinner sm' }), h('span', { class: 'small' }, C('dBusy'))),
