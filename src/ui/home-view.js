@@ -1,4 +1,6 @@
-// الصفحة الرئيسية (0.23.0). العنصر المميز: صفحة مخطوطة عليها ملاحظات في الهامش، كما يراها المحكّم —
+// الصفحة الرئيسية (0.24.0، الاتجاه ب+ج المعتمد). شريط كحلي غامق بعنوان كبير في الوسط، تخرج من أسفله صفحة مخطوطة بملاحظاتها،
+// ثم جدول جاهزية بالحالات الحقيقية من المخطوطة النموذجية (لا أعداد مخترعة)، ثم الفحوص والخطوات والباقات.
+// العنصر المميز: صفحة مخطوطة عليها ملاحظات في الهامش، كما يراها المحكّم —
 // وهي الحالات الثلاث نفسها التي يمسكها التطبيق في المخطوطة الاصطناعية (نسبة مختلفة، شكل بلا تسمية، كلمات مفتاحية زائدة).
 // ما عداها هادئ: قائمة فحوص بخطوط فاصلة، ثلاث خطوات مرقّمة لأنها تسلسل فعلي، وباقات الرصيد.
 import { h } from './dom.js';
@@ -10,8 +12,18 @@ import { accountsEnabled } from '../net/firebase-config.js';
 
 const S = {
   ar: {
-    title: 'راجِع مخطوطتك بعين المحكّم قبل أن تقدّمها',
-    lead: 'يقارن Nabil AI الأرقام بين الملخص والجداول، ويطابق الاستشهادات بقائمة المراجع، ويفحص المخطوطة مقابل دليل المؤلفين لمجلتك. كل ملاحظة تشير إلى موضعها في الملف ومعها النص كما ورد.',
+    title: 'المحكّم سيقرأ كل رقم. اقرأه أنت أولًا.',
+    lead: 'مراجعة ما قبل التقديم: يقارن Nabil AI الأرقام بين الملخص والجداول، ويطابق الاستشهادات بالمراجع، ويفحص المخطوطة مقابل دليل مجلتك. كل ملاحظة بموضعها ونصها الحرفي، وما لم يُتحقق منه يُقال صراحةً.',
+    readyTitle: 'قبل أن تضغط «تقديم»: اعرف ما اكتمل وما ينقص',
+    readyLead: 'كل بند يظهر بحالته وسببه وموضعه. لا نسبة مئوية مخترعة، ولا «جاهز 100%».',
+    readyFile: 'المخطوطة النموذجية · بحث أصلي', readyMeta: 'النسخة 1 · دليل المؤلفين التجريبي',
+    readyStatus: 'يحتاج تعديلًا',
+    readyRows: [
+      ['نسبة الوفيات: 0.07% مقابل 0.7%', 'القيمة الصحيحة تحتاج الرجوع إلى بياناتك.', 'Abstract ¶1 · Table 2, row 3'],
+      ['Figure 3 بلا تسمية', 'النص يحيل إليه ولا توجد تسمية مقابلة.', 'Results ¶4'],
+      ['8 كلمات مفتاحية والحد 3–6', 'الشرط من دليل المؤلفين، صفحة 4.', 'Keywords · Guidelines p. 4'],
+    ],
+    readyLegend: 'الحالات الأخرى التي قد تراها: مطابق، توصية، يحتاج تحققًا، غير منطبق.',
     start: 'ابدأ مشروعًا', demo: 'جرّب على مخطوطة نموذجية',
     privacy: 'ملفاتك تبقى في متصفحك، ولا يُرسل منها شيء إلا بضغطة منك.', privacyLink: 'أين تذهب بياناتك',
     pageLabel: 'مثال من مخطوطة نموذجية',
@@ -51,8 +63,18 @@ const S = {
     trustLink: 'اقرأ صفحة الخصوصية',
   },
   en: {
-    title: 'Read your manuscript the way a reviewer will, before you submit',
-    lead: 'Nabil AI compares numbers between the abstract and the tables, matches citations to the reference list, and checks the manuscript against your journal’s author guidelines. Every finding points to its place in the file, with the text exactly as written.',
+    title: 'The reviewer will read every number. Read it first.',
+    lead: 'A pre-submission review: Nabil AI compares numbers between the abstract and the tables, matches citations to the references, and checks the manuscript against your journal’s guidelines. Every finding comes with its location and exact text, and anything unverified is stated plainly.',
+    readyTitle: 'Before you click “Submit”: know what is done and what is missing',
+    readyLead: 'Each item shows its status, its reason and its location. No invented percentages, no “100% ready”.',
+    readyFile: 'Sample manuscript · Original research', readyMeta: 'Version 1 · Sample author guidelines',
+    readyStatus: 'Needs revision',
+    readyRows: [
+      ['Mortality: 0.07% vs 0.7%', 'The correct value needs your data.', 'Abstract ¶1 · Table 2, row 3'],
+      ['Figure 3 has no caption', 'The text cites it, but no matching caption exists.', 'Results ¶4'],
+      ['8 keywords; the limit is 3–6', 'Requirement from the author guidelines, p. 4.', 'Keywords · Guidelines p. 4'],
+    ],
+    readyLegend: 'Other statuses you may see: compliant, recommendation, needs verification, not applicable.',
     start: 'Start a project', demo: 'Try a sample manuscript',
     privacy: 'Your files stay in your browser, and nothing is sent unless you click.', privacyLink: 'Where your data goes',
     pageLabel: 'Example from a sample manuscript',
@@ -119,6 +141,29 @@ function annotatedPage() {
   );
 }
 
+/** جدول الجاهزية: الحالات الثلاث الحقيقية من المخطوطة النموذجية، والعدّاد محسوب من الصفوف نفسها. */
+function readiness(onDemo) {
+  const T = L();
+  return h('section', { class: 'home-sec ready-sec' },
+    h('div', { class: 'sec-head' }, h('h2', {}, T.readyTitle), h('p', { class: 'muted' }, T.readyLead)),
+    h('div', { class: 'ready' },
+      h('div', { class: 'ready-head' },
+        h('div', {}, h('strong', {}, T.readyFile), h('div', { class: 'muted small' }, T.readyMeta)),
+        h('span', { class: 'chip st-needs_edit' }, `${T.readyStatus}: ${T.readyRows.length}`),
+      ),
+      ...T.readyRows.map(([title, why, where]) => h('div', { class: 'ready-row' },
+        h('span', { class: 'chip st-needs_edit' }, T.readyStatus),
+        h('div', {}, h('strong', {}, title), h('div', { class: 'muted small' }, why)),
+        h('span', { class: 'ready-loc', dir: 'ltr' }, where),
+      )),
+      h('div', { class: 'ready-foot' },
+        h('span', { class: 'muted small' }, T.readyLegend),
+        h('button', { class: 'btn', type: 'button', onclick: onDemo }, icon('flask', 16), T.demo),
+      ),
+    ),
+  );
+}
+
 function pricing() {
   if (!storeEnabled()) return null;
   const T = L();
@@ -151,17 +196,17 @@ function pricing() {
 export function homeSections({ projectsSection, onDemo, persistentWarning }) {
   const T = L();
   const hasProjects = !!projectsSection?.dataset?.count && projectsSection.dataset.count !== '0';
-  const hero = h('section', { class: `hero2 ${hasProjects ? 'hero2-compact' : ''}` },
-    h('div', { class: 'hero2-text' },
+  const hero = h('section', { class: 'hero3' },
+    h('div', { class: 'hero3-text' },
       h('h1', {}, T.title),
-      h('p', { class: 'hero2-lead' }, T.lead),
-      h('div', { class: 'row gap wrap' },
-        h('a', { class: 'btn btn-primary btn-lg', href: '#new' }, icon('plus', 18), T.start),
-        h('button', { class: 'btn btn-lg', type: 'button', onclick: onDemo }, icon('flask', 18), T.demo),
+      h('p', { class: 'hero3-lead' }, T.lead),
+      h('div', { class: 'row gap wrap hero3-cta' },
+        h('a', { class: 'btn btn-amber btn-lg', href: '#new' }, icon('plus', 18), T.start),
+        h('button', { class: 'btn btn-ghost-dark btn-lg', type: 'button', onclick: onDemo }, icon('flask', 18), T.demo),
       ),
-      h('p', { class: 'hero2-privacy small' }, icon('shield', 15), h('span', {}, T.privacy, ' ', h('a', { href: '#privacy' }, T.privacyLink))),
+      h('p', { class: 'hero3-privacy small' }, icon('shield', 15), h('span', {}, T.privacy, ' ', h('a', { href: '#privacy' }, T.privacyLink))),
     ),
-    annotatedPage(),
+    h('div', { class: 'hero3-stage' }, annotatedPage()),
   );
   const checks = h('section', { class: 'home-sec' },
     h('div', { class: 'sec-head' }, h('h2', {}, T.checksTitle)),
@@ -184,5 +229,5 @@ export function homeSections({ projectsSection, onDemo, persistentWarning }) {
   );
   return hasProjects
     ? [persistentWarning, projectsSection, pricing(), trust]
-    : [persistentWarning, hero, checks, how, pricing(), trust, projectsSection];
+    : [persistentWarning, hero, readiness(onDemo), checks, how, pricing(), trust, projectsSection];
 }

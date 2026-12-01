@@ -21,7 +21,7 @@ import { homeSections } from './ui/home-view.js';
 import { fetchMe } from './net/billing.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.23.0';
+const APP_VERSION = '0.24.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -505,7 +505,9 @@ function resultsView(p, run) {
       run.findings.some((f) => f.method === 'contextual') && sel('method', [['all', t('allMethods')], ['programmatic', tx(METHOD.programmatic)], ['contextual', tx(METHOD.contextual)]]),
       Object.values(F).some((v) => v !== 'all') && h('button', { class: 'linkbtn', onclick: () => { ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }; route(); } }, t('clearFilters')),
     ),
-    list.length ? findingGroups(p, run, list, fu)
+    list.length ? h('div', { class: 'split' },
+      h('div', { class: 'split-list' }, findingGroups(p, run, list, fu)),
+      evidencePane(run, list))
       : h('div', { class: 'empty' }, run.findings.length
         ? t('noMatch')
         : h('div', null, h('div', null, t('noFindings')), h('div', { class: 'hint' }, t('noFindingsHint')))),
@@ -527,6 +529,27 @@ function findingGroups(p, run, list, fu) {
     prog.length > 0 && h('h3', { class: 'group-title' }, t('progGroup', { n: prog.length })),
     prog.length > 0 && h('div', { class: 'findings' }, prog.map((f) => findingCard(p, run, f, fu(f)))),
   ];
+}
+
+/** شاشة النتائج (0.24.0): على الشاشات العريضة يظهر دليل الملاحظة المفتوحة في صفحة مخطوطة ثابتة بجوار القائمة،
+ *  والنص المقصود معلَّم داخل سياقه. على الشاشات الضيقة تُخفى الصفحة ويبقى الدليل داخل البطاقة كما كان. */
+function evidencePane(run, list) {
+  const f = list.find((x) => x.key === ui.open);
+  return h('aside', { class: 'ev-pane', 'aria-label': t('evidence') },
+    h('div', { class: 'ev-sheet' },
+      !f ? h('div', { class: 'ev-empty muted' }, icon('report', 28), h('div', {}, t('pickFinding')))
+        : [
+          h('div', { class: 'ev-title' }, tx(f.title)),
+          f.evidence.length ? f.evidence.map((e) => {
+            const ctx = run.contexts?.[`${e.role}:${e.unitId}`];
+            return h('section', { class: 'ev-sec' },
+              h('div', { class: 'ev-loc', dir: 'auto' }, `${tx(e.label)} · ${e.fileName} · ${t('version')} ${e.version}`),
+              h('p', { class: 'ev-text', dir: 'auto' }, highlight(ctx || e.excerpt, e.excerpt)),
+            );
+          }) : h('div', { class: 'muted small' }, t('noEvidence')),
+        ],
+    ),
+  );
 }
 
 const findingDomId = (key) => `fc-${String(key).replace(/[^A-Za-z0-9_-]/g, '_')}`;
