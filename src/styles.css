@@ -524,3 +524,10 @@ html[lang="en"] .hero3 h1 { letter-spacing: -.03em; }
   .ready-row > .chip { justify-self: start; }
   .ready-loc { justify-self: start; }
 }
+
+/* 0.25.0 — الشروط */
+.footer-links { display: flex; gap: 1rem; justify-content: center; margin-top: .5rem; }
+.footer-links a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.legal { max-width: 52rem; }
+.legal h3 { margin-top: 1.4rem; color: var(--navy); }
+.legal p { line-height: 1.85; }

@@ -54,7 +54,7 @@ const S = {
     acCredits: 'رصيدك: {n} مخطوطة', acSlots: 'مشاريع لها رصيد مفتوح', acSlotLine: '{name} — التشغيلات {r} من {rm} · المساعد {a} من {am} · ينتهي {d}', acUnknownProject: 'مشروع على جهاز آخر', acNoSlots: 'لا يوجد مشروع برصيد مفتوح.', acLoading: 'جارٍ تحميل الرصيد…',
     acCreditsHint: 'رصيد المخطوطة يُخصم عند أول فحص بالذكاء الاصطناعي في المشروع، بعد تأكيدك.', adminOpen: 'إدارة الرصيد',
     buyTitle: 'اشترِ رصيد', buySameEmail: 'مهم: ادفع في Payhip بنفس الإيميل ({e}). الرصيد يُضاف للإيميل الذي تدفع به.', buyAfter: 'بعد الدفع اضغط «تحديث الرصيد»؛ الإضافة تلقائية وتأخذ عادة أقل من دقيقة.',
-    buyPkg: '{n} مخطوطة — {p}', buyOffer: 'أول مخطوطة — {p} (مرة واحدة لكل حساب)', buyRefresh: 'تحديث الرصيد', buyOpens: 'تفتح صفحة الدفع في Payhip في نافذة جديدة؛ لا يرى Nabil AI بيانات بطاقتك.',
+    buyPkg: '{n} مخطوطة — {p}', buyOffer: 'أول مخطوطة — {p} (مرة واحدة لكل حساب)', buyRefresh: 'تحديث الرصيد', buyTerms: 'الشروط وسياسة الاسترداد', buyOpens: 'تفتح صفحة الدفع في Payhip في نافذة جديدة؛ لا يرى Nabil AI بيانات بطاقتك.',
     acTitle: 'حسابك', acIntro: 'ادخل بحساب Google أو برابط يصلك على الإيميل. الحساب للهوية فقط: مخطوطاتك وتقاريرك تبقى محفوظة على هذا المتصفح ولا تُرفع إلى أي خادم.',
     acGoogle: 'الدخول بحساب Google', acEmail: 'أو اكتب إيميلك', acEmailPh: 'name@university.edu', acSend: 'أرسل رابط الدخول',
     acSent: 'أرسلنا رابط الدخول إلى {e}. افتحه من هذا المتصفح نفسه. لو لم تجده، انظر في الرسائل غير المرغوب فيها (Spam).',
@@ -94,7 +94,7 @@ const S = {
     acCredits: 'Your balance: {n} manuscript(s)', acSlots: 'Projects with an open credit', acSlotLine: '{name} — runs {r} of {rm} · assistant {a} of {am} · expires {d}', acUnknownProject: 'Project on another device', acNoSlots: 'No project has an open credit.', acLoading: 'Loading balance…',
     acCreditsHint: 'A manuscript credit is used at the first AI check in a project, after you confirm.', adminOpen: 'Manage credits',
     buyTitle: 'Buy credits', buySameEmail: 'Important: pay on Payhip with the same email ({e}). Credits go to the email you pay with.', buyAfter: 'After paying, press “Refresh balance”; credits are added automatically, usually within a minute.',
-    buyPkg: '{n} manuscript(s) — {p}', buyOffer: 'First manuscript — {p} (once per account)', buyRefresh: 'Refresh balance', buyOpens: 'Payhip’s checkout opens in a new tab; Nabil AI never sees your card details.',
+    buyPkg: '{n} manuscript(s) — {p}', buyOffer: 'First manuscript — {p} (once per account)', buyRefresh: 'Refresh balance', buyTerms: 'Terms and refund policy', buyOpens: 'Payhip’s checkout opens in a new tab; Nabil AI never sees your card details.',
     acTitle: 'Your account', acIntro: 'Sign in with Google or with a link sent to your email. The account is for identity only: your manuscripts and reports stay in this browser and are never uploaded to any server.',
     acGoogle: 'Sign in with Google', acEmail: 'Or enter your email', acEmailPh: 'name@university.edu', acSend: 'Send sign-in link',
     acSent: 'We sent a sign-in link to {e}. Open it in this same browser. If you cannot find it, check your spam folder.',
@@ -249,7 +249,7 @@ export function buyBox(me, box) {
     h('div', { class: 'alert alert-warn small' }, A('buySameEmail', { e: `\u2066${me.email}\u2069` })),
     h('div', { class: 'row gap wrap' }, ...pk.map((x) => h('a', { class: x.offer ? 'btn btn-primary btn-sm' : 'btn btn-sm', href: CHECKOUT_BASE + encodeURIComponent(x.key), target: '_blank', rel: 'noopener noreferrer' },
       x.offer ? A('buyOffer', { p: x.price }) : A('buyPkg', { n: x.credits, p: x.price })))),
-    h('p', { class: 'muted small' }, A('buyOpens'), ' ', A('buyAfter')),
+    h('p', { class: 'muted small' }, A('buyOpens'), ' ', A('buyAfter'), ' ', h('a', { href: '#terms' }, A('buyTerms'))),
     h('button', { class: 'btn btn-sm', onclick: () => box.replaceWith(creditsBox()) }, A('buyRefresh')),
   );
 }

@@ -53,7 +53,7 @@ const S = {
     inclFull: ['كل فحوص الذكاء الاصطناعي للمشروع', '4 تشغيلات بعد كل تعديل', '20 رسالة للمساعد', '60 يومًا من أول استخدام'],
     inclTrial: ['كل فحوص الذكاء الاصطناعي للمشروع', 'تشغيلان', '10 رسائل للمساعد', '60 يومًا من أول استخدام'],
     n1: 'مخطوطة واحدة', nMany: '{n} مخطوطات', n20: '{n} مخطوطة',
-    buy: 'اشترِ', signToBuy: 'ادخل لتشتري', buyNote: 'ادفع بنفس إيميل حسابك، فيُضاف الرصيد إليه تلقائيًا. الدفع في صفحة Payhip، ولا نرى بيانات بطاقتك.',
+    buy: 'اشترِ', signToBuy: 'ادخل لتشتري', buyNote: 'ادفع بنفس إيميل حسابك، فيُضاف الرصيد إليه تلقائيًا. الدفع في صفحة Payhip، ولا نرى بيانات بطاقتك.', termsNote: 'بالشراء توافق على', termsLink: 'الشروط وسياسة الاسترداد',
     trustTitle: 'ملفاتك لا تغادر جهازك',
     trust: [
       'المخطوطة والتقارير محفوظة في متصفحك وحده، لا على خادم.',
@@ -104,7 +104,7 @@ const S = {
     inclFull: ['All AI checks for the project', '4 runs as you revise', '20 assistant messages', '60 days from first use'],
     inclTrial: ['All AI checks for the project', '2 runs', '10 assistant messages', '60 days from first use'],
     n1: 'One manuscript', nMany: '{n} manuscripts', n20: '{n} manuscripts',
-    buy: 'Buy', signToBuy: 'Sign in to buy', buyNote: 'Pay with the same email as your account and the credits are added to it automatically. Checkout is on Payhip; we never see your card.',
+    buy: 'Buy', signToBuy: 'Sign in to buy', buyNote: 'Pay with the same email as your account and the credits are added to it automatically. Checkout is on Payhip; we never see your card.', termsNote: 'By buying you agree to the', termsLink: 'terms and refund policy',
     trustTitle: 'Your files never leave your device',
     trust: [
       'The manuscript and reports are kept in your browser only, not on a server.',
@@ -189,7 +189,7 @@ function pricing() {
   return h('section', { class: 'home-sec', id: 'pricing' },
     h('div', { class: 'sec-head' }, h('h2', {}, T.priceTitle), h('p', { class: 'muted' }, T.priceLead)),
     h('div', { class: 'plans' }, ...PACKAGES.map(tile)),
-    h('p', { class: 'muted small plans-note' }, icon('shield', 14), ' ', T.buyNote),
+    h('p', { class: 'muted small plans-note' }, icon('shield', 14), ' ', T.buyNote, ' ', T.termsNote, ' ', h('a', { href: '#terms' }, T.termsLink), '.'),
   );
 }
 

@@ -9,6 +9,7 @@ import { planView, preparedView, buildVersions, P } from './ui/plan-view.js';
 import { academicView, settingsView, installSlotConfirm } from './ui/academic-view.js';
 import { adminView } from './ui/admin-view.js';
 import { privacyView } from './ui/privacy-view.js';
+import { termsView } from './ui/terms-view.js';
 import { brandMark } from './ui/brand.js';
 import { contextualCard, translateBanner } from './ui/contextual-view.js';
 import { citationMatchCard } from './ui/citation-match-view.js';
@@ -21,7 +22,7 @@ import { homeSections } from './ui/home-view.js';
 import { fetchMe } from './net/billing.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.24.0';
+const APP_VERSION = '0.25.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -89,6 +90,7 @@ function shell(...content) {
     h('footer', { class: 'footer' },
       h('div', {}, `Nabil AI ${APP_VERSION} · ${ENGINE_VERSION}`),
       h('div', {}, t('footer')),
+      h('nav', { class: 'footer-links' }, h('a', { href: '#privacy' }, t('navPrivacy')), h('a', { href: '#terms' }, t('navTerms'))),
     ),
   );
 }
@@ -676,6 +678,7 @@ async function render() {
     else if (name === 'academic') { ui.view = 'academic'; shell(academicView(route, () => go('#settings'))); }
     else if (name === 'settings') { ui.view = 'settings'; shell(settingsView(route)); }
     else if (name === 'privacy') { ui.view = 'privacy'; shell(privacyView()); }
+    else if (name === 'terms') { ui.view = 'privacy'; shell(termsView()); }
     else if (name === 'admin') { ui.view = 'settings'; shell(adminView()); }
     else if (name.startsWith('p-')) {
       const id = name.slice(2);
