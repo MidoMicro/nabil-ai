@@ -3,7 +3,7 @@
 import { h, clear, toast } from './dom.js';
 import { getLang } from './i18n.js';
 import { icon } from './icons.js';
-import { adminUsers, adminGrant } from '../net/billing.js';
+import { adminUsers, adminGrant, adminCosts } from '../net/billing.js';
 import { getSettings } from './academic-view.js';
 
 const S = {
@@ -17,6 +17,15 @@ const S = {
     reasons: { admin_grant: 'إضافة من المدير', slot_open: 'فتح رصيد لمشروع', payhip_paid: 'شراء عبر Payhip', payhip_refund: 'استرداد عبر Payhip' },
     payments: 'المدفوعات (آخر 50)', thTxn: 'رقم العملية', thPrice: 'المبلغ', thStatus: 'الحالة', thItems: 'المنتجات',
     pst: { credited: 'أُضيف الرصيد', unknown_product: 'منتج غير معرَّف — لم يُضف رصيد، راجعه', partial_unknown: 'جزء من المنتجات غير معرَّف — راجعه', refunded: 'مستردة', partially_refunded: 'مستردة جزئيًا' },
+    costs: 'التكاليف (Claude API)', costsIntro: 'تكلفة كل طلب ذكاء محسوبة من عدد التوكنز الذي يرجعه Claude وبأسعار القائمة. الأرقام تقديرية قريبة من الفاتورة، والمرجع النهائي هو لوحة Claude Console. لا يُحفظ أي نص من المخطوطات.',
+    today: 'صرف اليوم', month: 'صرف الشهر', budget: 'من حد {b}', avgProject: 'متوسط تكلفة المشروع', maxProject: 'أعلى مشروع: {m} · عدد المشاريع: {n}', allTime: 'منذ بداية التسجيل', since: 'منذ {d}', calls: '{n} طلب',
+    warn80: 'صرف الشهر وصل {p}% من الحد الشهري ({b}). راجع Claude Console وارفع الحد قبل أن يتوقف الذكاء عند كل المستخدمين.', over: 'صرف الشهر تجاوز الحد المسجّل هنا ({b}). لو حد Claude Console نفس الرقم، سيتوقف الذكاء قريبًا.',
+    noData: 'لا توجد طلبات مسجّلة بعد. التسجيل يبدأ من لحظة تحديث الخادم، وما قبلها يظهر في Claude Console فقط.',
+    daily: 'الصرف اليومي (آخر 30 يومًا)', byKind: 'حسب نوع الفحص (هذا الشهر)', thKind: 'الفحص', thCalls: 'الطلبات', thCost: 'التكلفة',
+    kinds: { contextual: 'التحليل السياقي والأرقام', translate: 'ترجمة الملاحظات', replies: 'صياغة الردود', citations: 'مطابقة المراجع للادعاءات', assistant: 'المساعد', academic: 'الصياغة الأكاديمية' },
+    perUser: 'المدفوع مقابل المصروف لكل حساب', thPaid: 'دفع', thSpent: 'صُرف عليه', thDiff: 'الفرق', thLast: 'آخر طلب', owner: 'أنت (المالك)', freeCredit: 'رصيد مجاني',
+    paidNote: '«دفع» = صافي المدفوع بالدولار بعد خصم المسترد وقبل رسوم Payhip وPayPal. الحسابات برصيد مجاني من الإدارة يظهر فرقها بالسالب، وهذا متوقع.',
+    budgetHint: 'الحد الشهري هنا {b}. لتغييره: متغير MONTHLY_BUDGET_USD في إعدادات الخادم على Cloudflare (نفس رقم حد Claude Console).',
     errors: { bad_email: 'الإيميل غير صحيح.', bad_amount: 'العدد يجب أن يكون رقمًا صحيحًا غير الصفر (حتى 1000).', would_go_negative: 'التصحيح سيجعل الرصيد أقل من صفر.', admin_only: 'رمز المدير غير صحيح.', bad_access_code: 'رمز المدير غير صحيح.', billing_not_configured: 'قاعدة الرصيد (D1) غير مربوطة بالخادم بعد.', network: 'تعذر الاتصال بالخادم.', not_found: 'الخادم يحتاج تحديثًا ليدعم الرصيد.' },
   },
   en: {
@@ -29,12 +38,75 @@ const S = {
     reasons: { admin_grant: 'Admin grant', slot_open: 'Credit opened for a project', payhip_paid: 'Payhip purchase', payhip_refund: 'Payhip refund' },
     payments: 'Payments (last 50)', thTxn: 'Transaction', thPrice: 'Amount', thStatus: 'Status', thItems: 'Products',
     pst: { credited: 'Credits added', unknown_product: 'Unknown product — no credits added, review it', partial_unknown: 'Some products unknown — review it', refunded: 'Refunded', partially_refunded: 'Partially refunded' },
+    costs: 'Costs (Claude API)', costsIntro: 'Each AI request is priced from the token counts Claude returns, at list prices. Figures are close estimates; Claude Console is the final reference. No manuscript text is stored.',
+    today: 'Spent today', month: 'Spent this month', budget: 'of {b} limit', avgProject: 'Average cost per project', maxProject: 'Highest: {m} · Projects: {n}', allTime: 'Since tracking began', since: 'since {d}', calls: '{n} requests',
+    warn80: 'This month has reached {p}% of the monthly limit ({b}). Check Claude Console and raise the limit before AI stops for every user.', over: 'This month is over the limit recorded here ({b}). If Claude Console has the same limit, AI will stop soon.',
+    noData: 'No requests recorded yet. Tracking starts when the proxy is updated; earlier usage appears only in Claude Console.',
+    daily: 'Daily spend (last 30 days)', byKind: 'By check (this month)', thKind: 'Check', thCalls: 'Requests', thCost: 'Cost',
+    kinds: { contextual: 'Contextual & numbers', translate: 'Finding translation', replies: 'Reply drafts', citations: 'Citation–claim match', assistant: 'Assistant', academic: 'Academic style' },
+    perUser: 'Paid vs spent per account', thPaid: 'Paid', thSpent: 'Spent', thDiff: 'Difference', thLast: 'Last request', owner: 'You (owner)', freeCredit: 'free credit',
+    paidNote: '“Paid” = net USD after refunds, before Payhip and PayPal fees. Accounts on free admin credit show a negative difference, as expected.',
+    budgetHint: 'The monthly limit here is {b}. To change it: MONTHLY_BUDGET_USD in the proxy settings on Cloudflare (same as your Claude Console limit).',
     errors: { bad_email: 'Invalid email.', bad_amount: 'Amount must be a non-zero whole number (up to 1000).', would_go_negative: 'This correction would take the balance below zero.', admin_only: 'Wrong admin code.', bad_access_code: 'Wrong admin code.', billing_not_configured: 'The credits database (D1) is not bound to the proxy yet.', network: 'Could not reach the proxy.', not_found: 'The proxy needs an update to support credits.' },
   },
 };
 const A = (k, v) => { let s = S[getLang()][k] ?? S.ar[k]; if (v && typeof s === 'string') for (const [a, b] of Object.entries(v)) s = s.replaceAll(`{${a}}`, b); return s; };
 const errText = (e) => A('errors')[e?.code] || e?.code || 'error';
 const ltr = (x) => `\u2066${x}\u2069`;
+const usd = (micros, d = 2) => ltr(`$${(Number(micros || 0) / 1e6).toFixed(d)}`);
+const usdC = (cents) => ltr(`$${(Number(cents || 0) / 100).toFixed(2)}`);
+const fmtDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(getLang() === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { day: 'numeric', month: 'short' });
+
+/** قسم التكاليف: يقرأ المجاميع من الخادم. عند خادم قديم يعرض رسالة التحديث بدل الأرقام. */
+function costsCard(conn) {
+  const box = h('div', {});
+  const card = h('div', { class: 'card costs' }, h('div', { class: 'row gap wrap costs-head' }, h('h2', {}, A('costs')), h('button', { class: 'btn', onclick: () => load() }, A('refresh'))), h('p', { class: 'muted small' }, A('costsIntro')), box);
+  const load = async () => {
+    clear(box);
+    let d;
+    try { d = await adminCosts(conn); } catch (e) { box.append(h('div', { class: 'alert alert-err' }, errText(e))); return; }
+    const b = `$${d.budgetUsd}`;
+    const pct = d.budgetUsd > 0 ? Math.round((d.month.micros / 1e6 / d.budgetUsd) * 100) : 0;
+    if (pct >= 100) box.append(h('div', { class: 'alert alert-err' }, A('over', { b: ltr(b) })));
+    else if (pct >= 80) box.append(h('div', { class: 'alert alert-warn' }, A('warn80', { p: pct, b: ltr(b) })));
+    const tile = (label, value, sub, extra) => h('div', { class: 'cost-tile' }, h('div', { class: 'muted small' }, label), h('div', { class: 'cost-val' }, value), sub ? h('div', { class: 'muted small' }, sub) : null, extra || null);
+    const meter = h('div', { class: `cost-meter${pct >= 100 ? ' over' : pct >= 80 ? ' warn' : ''}`, role: 'progressbar', 'aria-valuenow': String(Math.min(pct, 100)), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('span', { style: `width:${Math.min(pct, 100)}%` }));
+    box.append(h('div', { class: 'cost-tiles' },
+      tile(A('today'), usd(d.today.micros), A('calls', { n: d.today.calls })),
+      tile(A('month'), usd(d.month.micros), `${A('budget', { b: ltr(b) })} · ${ltr(`${pct}%`)}`, meter),
+      tile(A('avgProject'), d.projects.n ? usd(d.projects.avg, 3) : '—', d.projects.n ? A('maxProject', { m: usd(d.projects.max), n: d.projects.n }) : null),
+      tile(A('allTime'), usd(d.all.micros), d.since ? A('since', { d: when(d.since) }) : null),
+    ), h('p', { class: 'muted small' }, A('budgetHint', { b: ltr(b) })));
+    if (!d.all.calls) { box.append(h('div', { class: 'alert alert-info' }, A('noData'))); return; }
+
+    // الصرف اليومي: أعمدة أفقية بسيطة، كل يوم بقيمته مكتوبة
+    const mx = Math.max(...d.daily.map((x) => x.micros || 0), 1);
+    box.append(h('h3', {}, A('daily')), h('div', { class: 'cost-days' }, ...d.daily.slice().reverse().map((x) => h('div', { class: 'cost-day' },
+      h('span', { class: 'cost-day-l' }, fmtDay(x.day)),
+      h('span', { class: 'cost-bar' }, h('span', { style: `width:${Math.max(2, Math.round(((x.micros || 0) / mx) * 100))}%` })),
+      h('span', { class: 'cost-day-v' }, usd(x.micros), ' ', h('span', { class: 'muted small' }, `(${x.calls})`))))));
+
+    if (d.byKind.length) box.append(h('h3', {}, A('byKind')), h('table', { class: 'track-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, A('thKind')), h('th', {}, A('thCalls')), h('th', {}, A('thCost')))),
+      h('tbody', {}, ...d.byKind.map((x) => h('tr', {}, h('td', {}, A('kinds')[x.kind] || x.kind), h('td', {}, String(x.calls)), h('td', {}, usd(x.micros, 3)))))));
+
+    box.append(h('h3', {}, A('perUser')), h('table', { class: 'track-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, A('thEmail')), h('th', {}, A('thPaid')), h('th', {}, A('thSpent')), h('th', {}, A('thDiff')), h('th', {}, A('thCalls')), h('th', {}, A('thLast')))),
+      h('tbody', {}, ...d.users.map((u) => {
+        const owner = u.email === 'admin';
+        const diff = u.paidCents * 10000 - u.micros; // بالميكرو
+        return h('tr', {},
+          h('td', owner ? {} : { dir: 'ltr' }, owner ? A('owner') : u.email),
+          h('td', {}, owner ? '—' : u.paidCents ? usdC(u.paidCents) : h('span', { class: 'muted small' }, A('freeCredit'))),
+          h('td', {}, usd(u.micros, 3)),
+          h('td', { class: owner ? '' : diff < 0 ? 'neg' : 'pos' }, owner ? '—' : ltr(`${diff < 0 ? '−' : '+'}$${(Math.abs(diff) / 1e6).toFixed(2)}`)),
+          h('td', {}, String(u.calls)), h('td', {}, when(u.last)));
+      }))), h('p', { class: 'muted small' }, A('paidNote')));
+  };
+  load();
+  return card;
+}
+
 const when = (iso) => (iso ? new Date(iso).toLocaleString(getLang() === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 
 export function adminView() {
@@ -93,6 +165,7 @@ export function adminView() {
   return h('div', { class: 'form' },
     h('h1', {}, icon('gear', 24), ' ', A('title')),
     h('p', { class: 'muted' }, A('intro')),
+    costsCard(conn),
     h('div', { class: 'card' },
       h('h2', {}, A('grantTitle')),
       h('div', { class: 'field' }, h('label', { class: 'label' }, A('email')), email),

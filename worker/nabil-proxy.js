@@ -33,6 +33,7 @@ const CM_MAX_CHARS = 28000;
 const AS_PROMPT_VERSION = 'assistant-1.0';
 const AUTH_VERSION = 'auth-1.1';
 const BILLING_VERSION = 'billing-1.2';
+const COST_VERSION = 'cost-1.0';
 const AS_MAX_CHARS = 34000;
 const AS_CHECKS = ['contextual', 'numbers', 'citation_match', 'reference_data', 'review', 'journal', 'package', 'compare', 'manual'];
 
@@ -293,6 +294,10 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS slots (email TEXT NOT NULL, project_id TEXT NOT NULL, opened_at TEXT NOT NULL, expires_at TEXT NOT NULL, runs TEXT NOT NULL DEFAULT '[]', calls INTEGER NOT NULL DEFAULT 0, assistant INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, project_id))",
   'CREATE TABLE IF NOT EXISTS payments (txn_id TEXT PRIMARY KEY, email TEXT NOT NULL, credits INTEGER NOT NULL, price INTEGER, currency TEXT, items TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, refunded_at TEXT, refunded_credits INTEGER NOT NULL DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS usage_daily (email TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (email, day, kind))',
+  // 7أ مراقبة التكاليف: سطر لكل نداء ناجح لـ Claude. أرقام فقط، بلا أي نص من المخطوطة.
+  'CREATE TABLE IF NOT EXISTS ai_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, day TEXT NOT NULL, email TEXT NOT NULL, kind TEXT NOT NULL, project_id TEXT, model TEXT, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cost_micros INTEGER NOT NULL DEFAULT 0)',
+  'CREATE INDEX IF NOT EXISTS ai_usage_day ON ai_usage (day)',
+  'CREATE INDEX IF NOT EXISTS ai_usage_email ON ai_usage (email)',
 ];
 // أعمدة أُضيفت بعد إنشاء الجداول (D1 الحقيقية أُنشئت في 0.21.0): ALTER لكل عمود، ويُتجاهل «موجود من قبل»
 const MIGRATIONS = [
@@ -409,6 +414,67 @@ async function adminGrant(db, body) {
   return { ok: true, email, credits: u.credits };
 }
 
+// ───────── مراقبة التكاليف (7أ) ─────────
+// أسعار القائمة لـ Claude API بالدولار لكل مليون توكن [إدخال، إخراج] (ديسمبر 2026).
+// لو تغيّرت الأسعار: متغير PRICES في Cloudflare بصيغة JSON، مثل {"claude-sonnet-5-5":[2,10]}.
+const DEFAULT_PRICES = { 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20] };
+const MONTHLY_BUDGET_DEFAULT = 10;
+function priceTable(env) {
+  try { const x = env.PRICES ? JSON.parse(env.PRICES) : null; if (x && typeof x === 'object') return { ...DEFAULT_PRICES, ...x }; } catch { /* */ }
+  return DEFAULT_PRICES;
+}
+/** التكلفة بالميكرو دولار (جزء من مليون دولار) من كتلة usage التي يرجعها Anthropic. */
+function costMicros(env, model, usage) {
+  if (!usage) return 0;
+  const T = priceTable(env);
+  const key = Object.keys(T).find((k) => String(model || '').startsWith(k)) || 'claude-sonnet-5-5';
+  let [pin, pout] = T[key] || DEFAULT_PRICES['claude-sonnet-5-5'];
+  const inTok = Number(usage.input_tokens) || 0;
+  const cw = Number(usage.cache_creation_input_tokens) || 0;
+  const cr = Number(usage.cache_read_input_tokens) || 0;
+  const out = Number(usage.output_tokens) || 0;
+  // Haiku 5.5 وحده يتضاعف سعره ×5 فوق 100 ألف توكن إدخال
+  if (key === 'claude-haiku-5-5' && inTok + cw + cr > 100000) { pin *= 5; pout *= 5; }
+  return Math.round(inTok * pin + cw * pin * 1.25 + cr * pin * 0.1 + out * pout);
+}
+/** يربط الطلب بمن طلبه، فتسجل callClaude التكلفة على صاحبه. لا يغيّر env الأصلي. */
+function withMeter(env, meter) { const e = Object.create(env); e.__meter = meter; return e; }
+async function recordUsage(env, model, usage) {
+  const m = env.__meter;
+  if (!m?.db || !usage) return;
+  const t = nowIso();
+  try {
+    await m.db.prepare('INSERT INTO ai_usage (ts, day, email, kind, project_id, model, input_tokens, output_tokens, cost_micros) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(t, t.slice(0, 10), m.email, m.kind, m.projectId || null, String(model || '').slice(0, 60),
+        (Number(usage.input_tokens) || 0) + (Number(usage.cache_creation_input_tokens) || 0) + (Number(usage.cache_read_input_tokens) || 0),
+        Number(usage.output_tokens) || 0, costMicros(env, model, usage)).run();
+  } catch { /* تعذّر التسجيل لا يُفشل طلب المستخدم */ }
+}
+
+async function adminCosts(db, env) {
+  const now = new Date();
+  const day = now.toISOString().slice(0, 10);
+  const month = day.slice(0, 7);
+  const from30 = new Date(now.getTime() - 29 * 86400000).toISOString().slice(0, 10);
+  const budget = Number(env.MONTHLY_BUDGET_USD) > 0 ? Number(env.MONTHLY_BUDGET_USD) : MONTHLY_BUDGET_DEFAULT;
+  const sum = (where, ...a) => db.prepare(`SELECT COUNT(*) AS calls, COALESCE(SUM(cost_micros), 0) AS micros, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output FROM ai_usage WHERE ${where}`).bind(...a).first();
+  const today = await sum('day = ?', day);
+  const thisMonth = await sum('day >= ?', `${month}-01`);
+  const all = await sum('1 = 1');
+  const since = (await db.prepare('SELECT MIN(ts) AS t FROM ai_usage').first())?.t || null;
+  const daily = (await db.prepare('SELECT day, COUNT(*) AS calls, SUM(cost_micros) AS micros FROM ai_usage WHERE day >= ? GROUP BY day ORDER BY day').bind(from30).all()).results || [];
+  const byKind = (await db.prepare('SELECT kind, COUNT(*) AS calls, SUM(cost_micros) AS micros FROM ai_usage WHERE day >= ? GROUP BY kind ORDER BY micros DESC').bind(`${month}-01`).all()).results || [];
+  const spent = (await db.prepare('SELECT email, COUNT(*) AS calls, SUM(cost_micros) AS micros, MAX(ts) AS last FROM ai_usage GROUP BY email').all()).results || [];
+  // المدفوع الصافي بالسنت (بالدولار فقط، بعد خصم المسترد بالنسبة، وقبل رسوم Payhip وPayPal)
+  const paid = (await db.prepare("SELECT email, SUM(CASE WHEN credits > 0 AND price IS NOT NULL AND (currency = 'USD' OR currency = '') THEN price * (credits - refunded_credits) * 1.0 / credits ELSE 0 END) AS cents FROM payments GROUP BY email").all()).results || [];
+  const map = new Map();
+  for (const r of spent) map.set(r.email, { email: r.email, calls: r.calls, micros: r.micros || 0, last: r.last, paidCents: 0 });
+  for (const r of paid) { const x = map.get(r.email) || { email: r.email, calls: 0, micros: 0, last: null, paidCents: 0 }; x.paidCents = Math.round(r.cents || 0); map.set(r.email, x); }
+  const users = [...map.values()].sort((a, b) => b.micros - a.micros).slice(0, 200);
+  const proj = (await db.prepare('SELECT COUNT(*) AS n, COALESCE(AVG(c), 0) AS avg, COALESCE(MAX(c), 0) AS max FROM (SELECT SUM(cost_micros) AS c FROM ai_usage WHERE project_id IS NOT NULL GROUP BY email, project_id)').first());
+  return { ok: true, costVersion: COST_VERSION, budgetUsd: budget, since, today, month: thisMonth, all, daily, byKind, users, projects: proj };
+}
+
 // ───────── الدفع عبر Payhip (6ج) ─────────
 // Payhip يرسل إشعارًا (webhook) بعد كل دفع أو استرداد. الحماية على طبقتين لأن «التوقيع» عند Payhip
 // ثابت (SHA-256 لمفتاح الـ API، لا يرتبط بمحتوى الطلب): رمز سري في العنوان نفسه + التوقيع.
@@ -506,7 +572,7 @@ export default {
 
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/health') {
-      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && (env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)), accounts: !!env.FIREBASE_PROJECT_ID, billing: !!env.DB, payments: !!(env.PAYHIP_API_KEY && env.PAYHIP_WEBHOOK_TOKEN), authVersion: AUTH_VERSION, billingVersion: BILLING_VERSION, promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION, assistantPromptVersion: AS_PROMPT_VERSION }, 200, h);
+      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && (env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)), accounts: !!env.FIREBASE_PROJECT_ID, billing: !!env.DB, payments: !!(env.PAYHIP_API_KEY && env.PAYHIP_WEBHOOK_TOKEN), authVersion: AUTH_VERSION, billingVersion: BILLING_VERSION, costVersion: COST_VERSION, promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION, assistantPromptVersion: AS_PROMPT_VERSION }, 200, h);
     }
     // إشعارات Payhip تأتي من خادمهم لا من المتصفح، فلا تمر بفحص الموقع (Origin)
     const ph = url.pathname.match(/^\/v1\/payhip\/([A-Za-z0-9_-]{1,200})$/);
@@ -521,8 +587,9 @@ export default {
     const isSlot = url.pathname === '/v1/slot';
     const isAdminUsers = url.pathname === '/v1/admin/users';
     const isAdminGrant = url.pathname === '/v1/admin/grant';
+    const isAdminCosts = url.pathname === '/v1/admin/costs';
     const isAcad = url.pathname === '/v1/academic-style';
-    if (request.method !== 'POST' || (!isAcad && !isCtx && !isTr && !isRd && !isCm && !isAs && !isWho && !isMe && !isSlot && !isAdminUsers && !isAdminGrant)) return json({ error: 'not_found' }, 404, h);
+    if (request.method !== 'POST' || (!isAcad && !isCtx && !isTr && !isRd && !isCm && !isAs && !isWho && !isMe && !isSlot && !isAdminUsers && !isAdminGrant && !isAdminCosts)) return json({ error: 'not_found' }, 404, h);
     if (!allowed.includes(origin)) return json({ error: 'origin_not_allowed' }, 403, h);
     if (!env.ANTHROPIC_API_KEY || !(env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)) return json({ error: 'not_configured' }, 500, h);
     const id = await identify(request, env);
@@ -542,10 +609,10 @@ export default {
     if (!body || typeof body !== 'object') return json({ error: 'bad_json' }, 400, h);
 
     // ── الإدارة: رمز المالك وحده ──
-    if (isAdminUsers || isAdminGrant) {
+    if (isAdminUsers || isAdminGrant || isAdminCosts) {
       if (id.who.role !== 'admin') return json({ error: 'admin_only' }, 403, h);
       if (!db) return json({ error: 'billing_not_configured' }, 501, h);
-      const r = isAdminUsers ? await adminUsers(db, body) : await adminGrant(db, body);
+      const r = isAdminCosts ? await adminCosts(db, env) : isAdminUsers ? await adminUsers(db, body) : await adminGrant(db, body);
       return json(r.error ? { error: r.error } : r, r.status || 200, h);
     }
     // ── الرصيد والخانات للمستخدم ──
@@ -576,6 +643,12 @@ export default {
         why = await chargeProjectCall(db, id.who.email, pid, rid, isAs);
       }
       if (why) return json({ error: why }, why === 'busy' ? 409 : 402, h);
+    }
+    // كل نداء لـ Claude بعد هذه النقطة تُسجَّل تكلفته على صاحبه (المالك يُسجَّل باسم admin)
+    if (db) {
+      const kind = isCtx ? 'contextual' : isTr ? 'translate' : isRd ? 'replies' : isCm ? 'citations' : isAs ? 'assistant' : 'academic';
+      const pid = request.headers.get('X-Nabil-Project') || '';
+      env = withMeter(env, { db, email: id.who.role === 'admin' ? 'admin' : id.who.email, kind, projectId: !isAcad && PROJECT_RE.test(pid) ? pid : null });
     }
     if (isCtx) return contextual(body, env, h);
     if (isTr) return translate(body, env, h);
@@ -618,6 +691,7 @@ export default {
       return json({ error: code, status: res.status, detail }, 502, h);
     }
     const data = await res.json();
+    await recordUsage(env, data.model || model, data.usage);
     const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
     let parsed;
     try { parsed = extractJson(text); } catch { return json({ error: 'model_output_invalid' }, 502, h); }
@@ -647,6 +721,7 @@ async function callClaude(env, { system, content, effort = 'low', maxTokens = 80
     return { error: { error: code, status: res.status, detail } };
   }
   const data = await res.json();
+  await recordUsage(env, data.model || model, data.usage);
   const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
   return { text, model: data.model || model, usage: data.usage || null, stop: data.stop_reason };
 }

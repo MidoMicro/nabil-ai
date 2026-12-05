@@ -65,3 +65,4 @@ async function adminCall(path, { url, accessCode }, body) {
 }
 export const adminUsers = (conn, q = '') => adminCall('/v1/admin/users', conn, { q });
 export const adminGrant = (conn, { email, amount, note }) => adminCall('/v1/admin/grant', conn, { email, amount, note });
+export const adminCosts = (conn) => adminCall('/v1/admin/costs', conn, {});

@@ -531,3 +531,20 @@ html[lang="en"] .hero3 h1 { letter-spacing: -.03em; }
 .legal { max-width: 52rem; }
 .legal h3 { margin-top: 1.4rem; color: var(--navy); }
 .legal p { line-height: 1.85; }
+/* 7أ مراقبة التكاليف في صفحة الإدارة */
+.costs-head { justify-content: space-between; align-items: center; }
+.costs h3 { margin: 1.2rem 0 .5rem; font-size: 1rem; }
+.cost-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .75rem; margin: .6rem 0 .4rem; }
+.cost-tile { border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1rem; background: #fff; display: flex; flex-direction: column; gap: .2rem; }
+.cost-val { font-size: 1.55rem; font-weight: 700; color: var(--navy); }
+.cost-meter { height: 8px; border-radius: 99px; background: var(--primary-soft); overflow: hidden; margin-top: .35rem; }
+.cost-meter > span { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
+.cost-meter.warn > span { background: #d18b00; }
+.cost-meter.over > span { background: var(--err); }
+.cost-days { display: flex; flex-direction: column; gap: .3rem; }
+.cost-day { display: grid; grid-template-columns: 5.5rem 1fr 7.5rem; align-items: center; gap: .6rem; font-size: .9rem; }
+.cost-bar { height: 10px; background: var(--primary-soft); border-radius: 99px; overflow: hidden; }
+.cost-bar > span { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
+.cost-day-v { text-align: end; }
+.track-table td.neg { color: var(--err); font-weight: 600; }
+.track-table td.pos { color: var(--ok); font-weight: 600; }
