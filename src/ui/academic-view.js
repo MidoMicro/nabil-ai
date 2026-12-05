@@ -28,7 +28,7 @@ export function currentProvider() {
 const S = {
   ar: {
     title: 'الصياغة الأكاديمية', sub: 'صياغة أوضح وأسلس بأسلوب أكاديمي طبيعي، مع قفل الأرقام والمراجع والمصطلحات. أنت تقبل أو ترفض كل جملة.',
-    demo: 'وضع تجريبي — بدون ذكاء اصطناعي (قواعد محلية لعرض الطريقة فقط)', live: 'يعمل بـ Claude من Anthropic',
+    demo: 'وضع تجريبي — بدون ذكاء اصطناعي (قواعد محلية لعرض الطريقة فقط)', live: 'يعمل بـ Claude من Anthropic (وChatGPT احتياطيًا)',
     connectHint: 'لتفعيل الذكاء الاصطناعي الحقيقي اضبط الاتصال من «الإعدادات».', openSettings: 'الإعدادات',
     textLabel: 'النص (فقرة أو قسم)', textPh: 'الصق هنا الفقرة التي تريد تحسين صياغتها…', words: '{n} كلمة',
     mode: 'المطلوب', polish: 'تحسين الصياغة', shorten: 'اختصار للحد المطلوب', target: 'الحد المستهدف (كلمات)',
@@ -68,7 +68,7 @@ const S = {
   },
   en: {
     title: 'Academic Style', sub: 'Clearer, smoother, natural scholarly wording — with numbers, citations and terms locked. You accept or reject each sentence.',
-    demo: 'Demo mode — no AI (local rules to show the workflow only)', live: 'Connected to Claude via the Nabil AI server',
+    demo: 'Demo mode — no AI (local rules to show the workflow only)', live: 'Connected to Claude via the Nabil AI server (ChatGPT as backup)',
     connectHint: 'To enable real AI, set up the connection in Settings.', openSettings: 'Settings',
     textLabel: 'Text (a paragraph or section)', textPh: 'Paste the paragraph you want to polish…', words: '{n} words',
     mode: 'Goal', polish: 'Polish wording', shorten: 'Shorten to a limit', target: 'Target (words)',

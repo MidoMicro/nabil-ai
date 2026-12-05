@@ -5,7 +5,12 @@ import { idToken } from './account.js';
 import { aiContext, ensureSlot } from './billing.js';
 
 export async function authHeaders(accessCode) {
-  if (accessCode) return { 'X-Nabil-Access': accessCode };
+  if (accessCode) {
+    // المالك وحده: فرض مزود للمقارنة (صفحة الإدارة ← «مقارنة النماذج»). الخادم يتجاهله لغير المالك.
+    let p = '';
+    try { p = JSON.parse(localStorage.getItem('nabil-ai-settings') || '{}').testProvider || ''; } catch { /* */ }
+    return { 'X-Nabil-Access': accessCode, ...(p === 'claude' || p === 'openai' ? { 'X-Nabil-Provider': p } : {}) };
+  }
   const t = await idToken();
   if (!t) return {};
   const c = aiContext();

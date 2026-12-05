@@ -25,16 +25,21 @@ export async function token(claims = {}, { kid = 'k1', alg = 'RS256' } = {}) {
 }
 
 /** يعترض fetch: مفاتيح Google وهمية، وAnthropic بالرد المعطى (أو رفض أي طلب للنموذج). */
-export async function installFetch({ anthropic = null } = {}) {
+export async function installFetch({ anthropic = null, openai = null } = {}) {
   if (!published.length) published.push(await makeKey('k1'));
   const real = globalThis.fetch;
-  const calls = { anthropic: 0 };
+  const calls = { anthropic: 0, openai: 0 };
   globalThis.fetch = vi.fn(async (url, init) => {
     if (String(url) === JWKS_URL) { stats.jwksCalls++; return new Response(JSON.stringify({ keys: [...published] }), { headers: { 'cache-control': 'public, max-age=20000' } }); }
     if (String(url).startsWith('https://api.anthropic.com')) {
       calls.anthropic++;
       if (!anthropic) throw new Error('لا يجب أن يصل أي طلب للنموذج هنا');
       return anthropic(url, init);
+    }
+    if (String(url).startsWith('https://api.openai.com')) {
+      calls.openai++;
+      if (!openai) throw new Error('لا يجب أن يصل أي طلب لـ OpenAI هنا');
+      return openai(url, init);
     }
     return real(url, init);
   });

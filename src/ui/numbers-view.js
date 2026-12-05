@@ -24,7 +24,7 @@ const T = {
     confirmUnits: '{n} موضعًا يحمل أرقامًا من {w} — نحو {c} حرف، في طلب واحد',
     confirmWhy: 'الغرض مقارنة قيمة في الملخص بقيمة في المتن أو في جدول. المواضع الخالية من الأرقام لا تُرسل.',
     confirmTrunc: 'المواضع أكثر من الحد؛ {n} موضعًا لن يُرسل. سيظهر هذا القيد في النتائج والتقرير.',
-    confirmPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادم Nabil AI وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
+    confirmPolicy: 'يُرسل النص عبر خادم Nabil AI إلى Claude API من Anthropic، وعند تعطله (أو لبعض الفحوص إن فُعّل ذلك) إلى ChatGPT من OpenAI، وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
     send: 'أرسل وافحص', cancel: 'إلغاء',
   },
   en: {
@@ -41,7 +41,7 @@ const T = {
     confirmUnits: '{n} number-bearing locations of {w} — about {c} characters, in one request',
     confirmWhy: 'The purpose is to compare a value in the abstract with a value in the body or a table. Locations without numbers are not sent.',
     confirmTrunc: 'More locations than the limit; {n} will not be sent. This limit appears in the results and the report.',
-    confirmPolicy: 'Text is sent to the Claude API (Anthropic) through the Nabil AI proxy, under the provider’s policy. Do not send a manuscript containing patient data or identifying information.',
+    confirmPolicy: 'Text is sent via the Nabil AI server to the Claude API from Anthropic and, if it is down (or for some checks when enabled), to ChatGPT from OpenAI; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
     send: 'Send and check', cancel: 'Cancel',
   },
 };

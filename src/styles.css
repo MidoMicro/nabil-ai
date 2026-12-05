@@ -554,3 +554,7 @@ html[lang="en"] .hero3 h1 { letter-spacing: -.03em; }
 .support-faq:first-of-type { border-top: 0; }
 .support-faq summary { cursor: pointer; font-weight: 600; }
 .support-faq p { margin: .5rem 0 0; line-height: 1.8; }
+/* 7ج مزودو الذكاء */
+.prov-pill { display: inline-flex; align-items: center; gap: .2rem; padding: .3rem .8rem; border-radius: 99px; border: 1px solid var(--line); background: #fff; font-size: .88rem; color: var(--muted); }
+.prov-pill.on { border-color: #bfe3cc; background: var(--ok-bg); color: var(--ok); font-weight: 600; }
+.cmp-box select { max-width: 320px; }

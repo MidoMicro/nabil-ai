@@ -22,6 +22,10 @@
 | `ALLOWED_EMAILS` | Text (اختياري، 6أ) | إيميلات مسموح لها بالذكاء، مفصولة بفواصل. **يُتجاهل إذا رُبطت قاعدة D1** (6ب). |
 | `MONTHLY_BUDGET_USD` | Text (اختياري، 7أ) | الحد الشهري بالدولار لتنبيه صفحة الإدارة (افتراضي `10`). اجعله نفس حد Claude Console. |
 | `PRICES` | Text (اختياري، 7أ) | لو تغيّرت أسعار Claude: JSON بالدولار لكل مليون توكن، مثل `{"claude-sonnet-5-5":[2,10]}`. |
+| `OPENAI_API_KEY` | **Secret** (اختياري، 7ج) | مفتاح OpenAI. يفعّل ChatGPT بديلًا احتياطيًا تلقائيًا عند تعطل Claude أو نفاد رصيده. |
+| `OPENAI_MODEL` | Text (اختياري) | الافتراضي `gpt-6-sol` (والترجمة `OPENAI_SMALL_MODEL`، الافتراضي `gpt-6-luna`). |
+| `AI_ROUTES` | Text (اختياري) | JSON يجعل ChatGPT أساسيًا لفحوص معينة، مثل `{"replies":"openai"}`. المفاتيح: contextual, translate, replies, citations, assistant, academic, أو `*` للكل. |
+| `AI_FALLBACK` | Text (اختياري) | `off` يوقف التحويل الاحتياطي. |
 
 **الرصيد (6ب):** أنشئ قاعدة D1 (Storage & Databases ← D1 ← Create، الاسم `nabil-credits`)، ثم في الـWorker: Settings ← Bindings ← Add ← D1 database، اسم المتغير **`DB`**، واختر القاعدة. الجداول تُنشأ تلقائيًا عند أول طلب. الإدارة من صفحة `#admin` في الموقع برمز المدير. **التكاليف (7أ):** جدول `ai_usage` يُنشأ تلقائيًا أيضًا، ويسجل لكل طلب ذكاء ناجح التوكنز والتكلفة (بلا أي نص).
 

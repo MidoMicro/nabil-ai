@@ -36,7 +36,7 @@ const S = {
     cHistory: 'سؤالك وآخر رسائل المحادثة',
     cNot: 'لا يُرسل: المخطوطة كاملة، ولا ملاحظاتك الشخصية على الملاحظات.',
     cSize: 'نحو {c} حرف للسؤال الواحد.',
-    cPolicy: 'يُرسل النص إلى Claude API (Anthropic) عبر خادم Nabil AI وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
+    cPolicy: 'يُرسل النص عبر خادم Nabil AI إلى Claude API من Anthropic، وعند تعطله (أو لبعض الفحوص إن فُعّل ذلك) إلى ChatGPT من OpenAI، وتنطبق سياسة المزود. لا ترسل مخطوطة فيها بيانات مرضى أو معلومات تعريفية.',
     ok: 'موافق', cancel: 'إلغاء',
     rs: {
       empty: 'رد فارغ', bad_scope: 'نوع رد غير معروف', unknown_check: 'فحص غير معروف', out_without_check: 'قال إن السؤال خارج النطاق ولم يسمِّ الفحص اللازم',
@@ -70,7 +70,7 @@ const S = {
     cHistory: 'Your question and the latest messages of the conversation',
     cNot: 'Not sent: the whole manuscript, or your personal notes on findings.',
     cSize: 'About {c} characters per question.',
-    cPolicy: 'Text is sent to the Claude API (Anthropic) via the Nabil AI server; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
+    cPolicy: 'Text is sent via the Nabil AI server to the Claude API from Anthropic and, if it is down (or for some checks when enabled), to ChatGPT from OpenAI; the provider’s policy applies. Do not send a manuscript containing patient data or identifying information.',
     ok: 'Agree', cancel: 'Cancel',
     rs: {
       empty: 'empty reply', bad_scope: 'unknown reply type', unknown_check: 'unknown check', out_without_check: 'said out of scope without naming the check',

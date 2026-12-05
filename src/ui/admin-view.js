@@ -17,7 +17,7 @@ const S = {
     reasons: { admin_grant: 'إضافة من المدير', slot_open: 'فتح رصيد لمشروع', payhip_paid: 'شراء عبر Payhip', payhip_refund: 'استرداد عبر Payhip' },
     payments: 'المدفوعات (آخر 50)', thTxn: 'رقم العملية', thPrice: 'المبلغ', thStatus: 'الحالة', thItems: 'المنتجات',
     pst: { credited: 'أُضيف الرصيد', unknown_product: 'منتج غير معرَّف — لم يُضف رصيد، راجعه', partial_unknown: 'جزء من المنتجات غير معرَّف — راجعه', refunded: 'مستردة', partially_refunded: 'مستردة جزئيًا' },
-    costs: 'التكاليف (Claude API)', costsIntro: 'تكلفة كل طلب ذكاء محسوبة من عدد التوكنز الذي يرجعه Claude وبأسعار القائمة. الأرقام تقديرية قريبة من الفاتورة، والمرجع النهائي هو لوحة Claude Console. لا يُحفظ أي نص من المخطوطات.',
+    costs: 'التكاليف (Claude وChatGPT)', costsIntro: 'تكلفة كل طلب ذكاء محسوبة من عدد التوكنز الذي يرجعه النموذج وبأسعار القائمة. الأرقام تقديرية قريبة من الفاتورة، والمرجع النهائي هو لوحة Claude Console ولوحة OpenAI. لا يُحفظ أي نص من المخطوطات.',
     today: 'صرف اليوم', month: 'صرف الشهر', budget: 'من حد {b}', avgProject: 'متوسط تكلفة المشروع', maxProject: 'أعلى مشروع: {m} · عدد المشاريع: {n}', allTime: 'منذ بداية التسجيل', since: 'منذ {d}', calls: '{n} طلب',
     warn80: 'صرف الشهر وصل {p}% من الحد الشهري ({b}). راجع Claude Console وارفع الحد قبل أن يتوقف الذكاء عند كل المستخدمين.', over: 'صرف الشهر تجاوز الحد المسجّل هنا ({b}). لو حد Claude Console نفس الرقم، سيتوقف الذكاء قريبًا.',
     noData: 'لا توجد طلبات مسجّلة بعد. التسجيل يبدأ من لحظة تحديث الخادم، وما قبلها يظهر في Claude Console فقط.',
@@ -25,6 +25,12 @@ const S = {
     kinds: { contextual: 'التحليل السياقي والأرقام', translate: 'ترجمة الملاحظات', replies: 'صياغة الردود', citations: 'مطابقة المراجع للادعاءات', assistant: 'المساعد', academic: 'الصياغة الأكاديمية' },
     perUser: 'المدفوع مقابل المصروف لكل حساب', thPaid: 'دفع', thSpent: 'صُرف عليه', thDiff: 'الفرق', thLast: 'آخر طلب', owner: 'أنت (المالك)', freeCredit: 'رصيد مجاني',
     paidNote: '«دفع» = صافي المدفوع بالدولار بعد خصم المسترد وقبل رسوم Payhip وPayPal. الحسابات برصيد مجاني من الإدارة يظهر فرقها بالسالب، وهذا متوقع.',
+    byModel: 'حسب النموذج (هذا الشهر)', thModel: 'النموذج',
+    prov: 'مزودو الذكاء', provClaude: 'Claude (Anthropic)', provOpenai: 'ChatGPT (OpenAI)', on: 'مفعّل', off: 'غير مفعّل',
+    provHint: 'Claude هو الأساسي. إذا تعطّل أو نفد رصيده، يكمل الخادم الطلب نفسه بـ ChatGPT تلقائيًا (إذا كان مفتاح OPENAI_API_KEY مضافًا في Cloudflare). اسم النموذج يظهر مع كل نتيجة.',
+    routesNow: 'الفحوص التي تذهب لـ ChatGPT أولًا: {r}', routesNone: 'لا شيء (Claude أولًا للكل)',
+    cmpTitle: 'مقارنة النماذج (لك وحدك)', cmpHint: 'اختر نموذجًا، ثم شغّل أي فحص من مشروعك. الطلبات من حسابك كمالك تذهب للنموذج المختار بلا تحويل احتياطي، لتقارن النتائج على نفس المخطوطة. المستخدمون لا يتأثرون.',
+    cmpAuto: 'تلقائي (كما يرى المستخدمون)', cmpClaude: 'Claude فقط', cmpOpenai: 'ChatGPT فقط', cmpSaved: 'وضع المقارنة: {m}',
     budgetHint: 'الحد الشهري هنا {b}. لتغييره: متغير MONTHLY_BUDGET_USD في إعدادات الخادم على Cloudflare (نفس رقم حد Claude Console).',
     errors: { bad_email: 'الإيميل غير صحيح.', bad_amount: 'العدد يجب أن يكون رقمًا صحيحًا غير الصفر (حتى 1000).', would_go_negative: 'التصحيح سيجعل الرصيد أقل من صفر.', admin_only: 'رمز المدير غير صحيح.', bad_access_code: 'رمز المدير غير صحيح.', billing_not_configured: 'قاعدة الرصيد (D1) غير مربوطة بالخادم بعد.', network: 'تعذر الاتصال بالخادم.', not_found: 'الخادم يحتاج تحديثًا ليدعم الرصيد.' },
   },
@@ -38,7 +44,7 @@ const S = {
     reasons: { admin_grant: 'Admin grant', slot_open: 'Credit opened for a project', payhip_paid: 'Payhip purchase', payhip_refund: 'Payhip refund' },
     payments: 'Payments (last 50)', thTxn: 'Transaction', thPrice: 'Amount', thStatus: 'Status', thItems: 'Products',
     pst: { credited: 'Credits added', unknown_product: 'Unknown product — no credits added, review it', partial_unknown: 'Some products unknown — review it', refunded: 'Refunded', partially_refunded: 'Partially refunded' },
-    costs: 'Costs (Claude API)', costsIntro: 'Each AI request is priced from the token counts Claude returns, at list prices. Figures are close estimates; Claude Console is the final reference. No manuscript text is stored.',
+    costs: 'Costs (Claude & ChatGPT)', costsIntro: 'Each AI request is priced from the token counts the model returns, at list prices. Figures are close estimates; Claude Console and the OpenAI dashboard are the final reference. No manuscript text is stored.',
     today: 'Spent today', month: 'Spent this month', budget: 'of {b} limit', avgProject: 'Average cost per project', maxProject: 'Highest: {m} · Projects: {n}', allTime: 'Since tracking began', since: 'since {d}', calls: '{n} requests',
     warn80: 'This month has reached {p}% of the monthly limit ({b}). Check Claude Console and raise the limit before AI stops for every user.', over: 'This month is over the limit recorded here ({b}). If Claude Console has the same limit, AI will stop soon.',
     noData: 'No requests recorded yet. Tracking starts when the proxy is updated; earlier usage appears only in Claude Console.',
@@ -46,6 +52,12 @@ const S = {
     kinds: { contextual: 'Contextual & numbers', translate: 'Finding translation', replies: 'Reply drafts', citations: 'Citation–claim match', assistant: 'Assistant', academic: 'Academic style' },
     perUser: 'Paid vs spent per account', thPaid: 'Paid', thSpent: 'Spent', thDiff: 'Difference', thLast: 'Last request', owner: 'You (owner)', freeCredit: 'free credit',
     paidNote: '“Paid” = net USD after refunds, before Payhip and PayPal fees. Accounts on free admin credit show a negative difference, as expected.',
+    byModel: 'By model (this month)', thModel: 'Model',
+    prov: 'AI providers', provClaude: 'Claude (Anthropic)', provOpenai: 'ChatGPT (OpenAI)', on: 'enabled', off: 'not enabled',
+    provHint: 'Claude is primary. If it is down or out of credit, the proxy completes the same request with ChatGPT automatically (when OPENAI_API_KEY is set on Cloudflare). The model name is shown with every result.',
+    routesNow: 'Checks that go to ChatGPT first: {r}', routesNone: 'none (Claude first for all)',
+    cmpTitle: 'Compare models (you only)', cmpHint: 'Pick a model, then run any check in your project. Your owner requests go to that model with no fallback, so you can compare results on the same manuscript. Users are not affected.',
+    cmpAuto: 'Automatic (as users see it)', cmpClaude: 'Claude only', cmpOpenai: 'ChatGPT only', cmpSaved: 'Compare mode: {m}',
     budgetHint: 'The monthly limit here is {b}. To change it: MONTHLY_BUDGET_USD in the proxy settings on Cloudflare (same as your Claude Console limit).',
     errors: { bad_email: 'Invalid email.', bad_amount: 'Amount must be a non-zero whole number (up to 1000).', would_go_negative: 'This correction would take the balance below zero.', admin_only: 'Wrong admin code.', bad_access_code: 'Wrong admin code.', billing_not_configured: 'The credits database (D1) is not bound to the proxy yet.', network: 'Could not reach the proxy.', not_found: 'The proxy needs an update to support credits.' },
   },
@@ -77,6 +89,18 @@ function costsCard(conn) {
       tile(A('avgProject'), d.projects.n ? usd(d.projects.avg, 3) : '—', d.projects.n ? A('maxProject', { m: usd(d.projects.max), n: d.projects.n }) : null),
       tile(A('allTime'), usd(d.all.micros), d.since ? A('since', { d: when(d.since) }) : null),
     ), h('p', { class: 'muted small' }, A('budgetHint', { b: ltr(b) })));
+    if (d.providers) {
+      const P = d.providers;
+      const R = Object.entries(P.routes || {}).filter(([, v]) => v === 'openai').map(([k]) => (k === '*' ? '*' : A('kinds')[k] || k));
+      const pill = (name, on, extra) => h('span', { class: `prov-pill ${on ? 'on' : ''}` }, name, ' · ', on ? A('on') : A('off'), extra ? h('span', { dir: 'ltr' }, ` (${extra})`) : null);
+      const sel = h('select', { onchange: () => { try { localStorage.setItem('nabil-ai-settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('nabil-ai-settings') || '{}'), testProvider: sel.value })); } catch { /* */ } toast(A('cmpSaved', { m: sel.selectedOptions[0].textContent }), 'ok'); } },
+        h('option', { value: '' }, A('cmpAuto')), h('option', { value: 'claude' }, A('cmpClaude')), P.openai ? h('option', { value: 'openai' }, A('cmpOpenai')) : null);
+      sel.value = (() => { try { return JSON.parse(localStorage.getItem('nabil-ai-settings') || '{}').testProvider || ''; } catch { return ''; } })();
+      box.append(h('h3', {}, A('prov')),
+        h('div', { class: 'row gap wrap' }, pill(A('provClaude'), P.claude), pill(A('provOpenai'), P.openai, P.openai ? P.openaiModel : null)),
+        h('p', { class: 'muted small' }, A('provHint'), ' ', A('routesNow', { r: R.length ? R.join('، ') : A('routesNone') })),
+        h('div', { class: 'field cmp-box' }, h('label', { class: 'label' }, A('cmpTitle')), sel, h('div', { class: 'muted small' }, A('cmpHint'))));
+    }
     if (!d.all.calls) { box.append(h('div', { class: 'alert alert-info' }, A('noData'))); return; }
 
     // الصرف اليومي: أعمدة أفقية بسيطة، كل يوم بقيمته مكتوبة
@@ -89,6 +113,10 @@ function costsCard(conn) {
     if (d.byKind.length) box.append(h('h3', {}, A('byKind')), h('table', { class: 'track-table' },
       h('thead', {}, h('tr', {}, h('th', {}, A('thKind')), h('th', {}, A('thCalls')), h('th', {}, A('thCost')))),
       h('tbody', {}, ...d.byKind.map((x) => h('tr', {}, h('td', {}, A('kinds')[x.kind] || x.kind), h('td', {}, String(x.calls)), h('td', {}, usd(x.micros, 3)))))));
+
+    if ((d.byModel || []).length) box.append(h('h3', {}, A('byModel')), h('table', { class: 'track-table' },
+      h('thead', {}, h('tr', {}, h('th', {}, A('thModel')), h('th', {}, A('thCalls')), h('th', {}, A('thCost')))),
+      h('tbody', {}, ...d.byModel.map((x) => h('tr', {}, h('td', { dir: 'ltr' }, x.model || '—'), h('td', {}, String(x.calls)), h('td', {}, usd(x.micros, 3)))))));
 
     box.append(h('h3', {}, A('perUser')), h('table', { class: 'track-table' },
       h('thead', {}, h('tr', {}, h('th', {}, A('thEmail')), h('th', {}, A('thPaid')), h('th', {}, A('thSpent')), h('th', {}, A('thDiff')), h('th', {}, A('thCalls')), h('th', {}, A('thLast')))),

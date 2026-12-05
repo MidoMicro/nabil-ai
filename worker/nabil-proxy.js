@@ -7,6 +7,10 @@
 //   ALLOWED_ORIGINS    (Text)    المواقع المسموح لها، مفصولة بفواصل
 //                                 مثال: https://midomicro.github.io,https://claude.ai
 //   MODEL              (Text, اختياري) الافتراضي claude-sonnet-5-5
+// ChatGPT (7ج): OPENAI_API_KEY (Secret) يفعّل OpenAI بديلًا احتياطيًا تلقائيًا عند تعطل Claude ·
+//   OPENAI_MODEL (Text، اختياري، الافتراضي gpt-6-sol) · OPENAI_SMALL_MODEL (للترجمة، الافتراضي gpt-6-luna) ·
+//   AI_ROUTES (Text، JSON اختياري) يحدد المزود الأساسي لكل فحص، مثل {"replies":"openai"}؛ الافتراضي Claude للكل ·
+//   AI_FALLBACK=off يوقف التحويل الاحتياطي.
 //   FIREBASE_PROJECT_ID (Text, اختياري) معرّف مشروع Firebase؛ يفعّل دخول المستخدمين بحساباتهم (الخطوة 6أ)
 //   ALLOWED_EMAILS     (Text, اختياري) إيميلات مسموح لها باستخدام الذكاء، مفصولة بفواصل
 //                                 (يُستخدم فقط إن لم تُربط قاعدة D1؛ مع D1 يحكم الرصيد لا القائمة)
@@ -34,6 +38,7 @@ const AS_PROMPT_VERSION = 'assistant-1.0';
 const AUTH_VERSION = 'auth-1.1';
 const BILLING_VERSION = 'billing-1.2';
 const COST_VERSION = 'cost-1.0';
+const PROVIDER_VERSION = 'providers-1.0';
 const AS_MAX_CHARS = 34000;
 const AS_CHECKS = ['contextual', 'numbers', 'citation_match', 'reference_data', 'review', 'journal', 'package', 'compare', 'manual'];
 
@@ -417,7 +422,7 @@ async function adminGrant(db, body) {
 // ───────── مراقبة التكاليف (7أ) ─────────
 // أسعار القائمة لـ Claude API بالدولار لكل مليون توكن [إدخال، إخراج] (ديسمبر 2026).
 // لو تغيّرت الأسعار: متغير PRICES في Cloudflare بصيغة JSON، مثل {"claude-sonnet-5-5":[2,10]}.
-const DEFAULT_PRICES = { 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20] };
+const DEFAULT_PRICES = { 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20], 'gpt-6-sol': [2, 10], 'gpt-6.1-sol': [2, 10], 'gpt-6-luna': [0.1, 0.5], 'gpt-6-astra': [10, 50] };
 const MONTHLY_BUDGET_DEFAULT = 10;
 function priceTable(env) {
   try { const x = env.PRICES ? JSON.parse(env.PRICES) : null; if (x && typeof x === 'object') return { ...DEFAULT_PRICES, ...x }; } catch { /* */ }
@@ -464,6 +469,7 @@ async function adminCosts(db, env) {
   const since = (await db.prepare('SELECT MIN(ts) AS t FROM ai_usage').first())?.t || null;
   const daily = (await db.prepare('SELECT day, COUNT(*) AS calls, SUM(cost_micros) AS micros FROM ai_usage WHERE day >= ? GROUP BY day ORDER BY day').bind(from30).all()).results || [];
   const byKind = (await db.prepare('SELECT kind, COUNT(*) AS calls, SUM(cost_micros) AS micros FROM ai_usage WHERE day >= ? GROUP BY kind ORDER BY micros DESC').bind(`${month}-01`).all()).results || [];
+  const byModel = (await db.prepare('SELECT model, COUNT(*) AS calls, SUM(cost_micros) AS micros FROM ai_usage WHERE day >= ? GROUP BY model ORDER BY micros DESC').bind(`${month}-01`).all()).results || [];
   const spent = (await db.prepare('SELECT email, COUNT(*) AS calls, SUM(cost_micros) AS micros, MAX(ts) AS last FROM ai_usage GROUP BY email').all()).results || [];
   // المدفوع الصافي بالسنت (بالدولار فقط، بعد خصم المسترد بالنسبة، وقبل رسوم Payhip وPayPal)
   const paid = (await db.prepare("SELECT email, SUM(CASE WHEN credits > 0 AND price IS NOT NULL AND (currency = 'USD' OR currency = '') THEN price * (credits - refunded_credits) * 1.0 / credits ELSE 0 END) AS cents FROM payments GROUP BY email").all()).results || [];
@@ -472,7 +478,7 @@ async function adminCosts(db, env) {
   for (const r of paid) { const x = map.get(r.email) || { email: r.email, calls: 0, micros: 0, last: null, paidCents: 0 }; x.paidCents = Math.round(r.cents || 0); map.set(r.email, x); }
   const users = [...map.values()].sort((a, b) => b.micros - a.micros).slice(0, 200);
   const proj = (await db.prepare('SELECT COUNT(*) AS n, COALESCE(AVG(c), 0) AS avg, COALESCE(MAX(c), 0) AS max FROM (SELECT SUM(cost_micros) AS c FROM ai_usage WHERE project_id IS NOT NULL GROUP BY email, project_id)').first());
-  return { ok: true, costVersion: COST_VERSION, budgetUsd: budget, since, today, month: thisMonth, all, daily, byKind, users, projects: proj };
+  return { ok: true, costVersion: COST_VERSION, budgetUsd: budget, since, today, month: thisMonth, all, daily, byKind, byModel, users, projects: proj, providers: { claude: !!env.ANTHROPIC_API_KEY, openai: !!env.OPENAI_API_KEY, routes: aiRoutes(env), fallback: env.AI_FALLBACK !== 'off', openaiModel: env.OPENAI_MODEL || OPENAI_DEFAULT } };
 }
 
 // ───────── الدفع عبر Payhip (6ج) ─────────
@@ -572,7 +578,7 @@ export default {
 
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/health') {
-      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && (env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)), accounts: !!env.FIREBASE_PROJECT_ID, billing: !!env.DB, payments: !!(env.PAYHIP_API_KEY && env.PAYHIP_WEBHOOK_TOKEN), authVersion: AUTH_VERSION, billingVersion: BILLING_VERSION, costVersion: COST_VERSION, promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION, assistantPromptVersion: AS_PROMPT_VERSION }, 200, h);
+      return json({ ok: true, configured: !!(env.ANTHROPIC_API_KEY && (env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)), accounts: !!env.FIREBASE_PROJECT_ID, billing: !!env.DB, payments: !!(env.PAYHIP_API_KEY && env.PAYHIP_WEBHOOK_TOKEN), authVersion: AUTH_VERSION, billingVersion: BILLING_VERSION, costVersion: COST_VERSION, providerVersion: PROVIDER_VERSION, openai: !!env.OPENAI_API_KEY, promptVersion: PROMPT_VERSION, contextualPromptVersion: CTX_PROMPT_VERSION, translatePromptVersion: TR_PROMPT_VERSION, replyPromptVersion: RD_PROMPT_VERSION, citationMatchPromptVersion: CM_PROMPT_VERSION, assistantPromptVersion: AS_PROMPT_VERSION }, 200, h);
     }
     // إشعارات Payhip تأتي من خادمهم لا من المتصفح، فلا تمر بفحص الموقع (Origin)
     const ph = url.pathname.match(/^\/v1\/payhip\/([A-Za-z0-9_-]{1,200})$/);
@@ -591,7 +597,7 @@ export default {
     const isAcad = url.pathname === '/v1/academic-style';
     if (request.method !== 'POST' || (!isAcad && !isCtx && !isTr && !isRd && !isCm && !isAs && !isWho && !isMe && !isSlot && !isAdminUsers && !isAdminGrant && !isAdminCosts)) return json({ error: 'not_found' }, 404, h);
     if (!allowed.includes(origin)) return json({ error: 'origin_not_allowed' }, 403, h);
-    if (!env.ANTHROPIC_API_KEY || !(env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)) return json({ error: 'not_configured' }, 500, h);
+    if (!(env.ANTHROPIC_API_KEY || env.OPENAI_API_KEY) || !(env.ACCESS_CODE || env.FIREBASE_PROJECT_ID)) return json({ error: 'not_configured' }, 500, h);
     const id = await identify(request, env);
     if (id.error) return json({ error: id.error, ...(id.email ? { email: id.email } : {}) }, id.status, h);
     // «من أنا؟» لا يصل لأي نموذج ولا يكلّف شيئًا: يؤكد للواجهة أن الدخول والإذن سليمان
@@ -645,10 +651,14 @@ export default {
       if (why) return json({ error: why }, why === 'busy' ? 409 : 402, h);
     }
     // كل نداء لـ Claude بعد هذه النقطة تُسجَّل تكلفته على صاحبه (المالك يُسجَّل باسم admin)
-    if (db) {
+    // وتحدد المزود: AI_ROUTES لكل فحص، والمالك وحده يستطيع فرض مزود للمقارنة (X-Nabil-Provider)
+    {
       const kind = isCtx ? 'contextual' : isTr ? 'translate' : isRd ? 'replies' : isCm ? 'citations' : isAs ? 'assistant' : 'academic';
       const pid = request.headers.get('X-Nabil-Project') || '';
-      env = withMeter(env, { db, email: id.who.role === 'admin' ? 'admin' : id.who.email, kind, projectId: !isAcad && PROJECT_RE.test(pid) ? pid : null });
+      const fp = request.headers.get('X-Nabil-Provider') || '';
+      const forceProvider = id.who.role === 'admin' && (fp === 'claude' || fp === 'openai') ? fp : null;
+      if (forceProvider === 'openai' && !env.OPENAI_API_KEY) return json({ error: 'openai_not_configured' }, 501, h);
+      env = withMeter(env, { db, email: id.who.role === 'admin' ? 'admin' : id.who.email, kind, projectId: !isAcad && PROJECT_RE.test(pid) ? pid : null, forceProvider });
     }
     if (isCtx) return contextual(body, env, h);
     if (isTr) return translate(body, env, h);
@@ -664,35 +674,11 @@ export default {
 
     const target = mode === 'shorten' && Number(body.targetWords) > 0 ? `\nTarget total words: ${Math.round(Number(body.targetWords))}.` : '';
     const doc = sentences.map((s) => `<s id="${s.id.replace(/[^A-Za-z0-9_-]/g, '')}">${s.text.replace(/<(\/?(?:s|document)\b)/gi, '‹$1')}</s>`).join('\n');
-    const model = env.MODEL || 'claude-sonnet-5-5';
-
-    let res;
-    try {
-      res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          max_tokens: 8000,
-          // النماذج الحديثة ترفض temperature/top_p؛ نستخدم مستوى جهد منخفض لتقليل التكلفة والزمن
-          output_config: { effort: 'low' },
-          system: SYSTEM,
-          messages: [{ role: 'user', content: `${MODES[mode]}${target}\n\n<document>\n${doc}\n</document>` }],
-        }),
-      });
-    } catch {
-      return json({ error: 'upstream_unreachable' }, 502, h);
-    }
-    if (!res.ok) {
-      const code = res.status === 401 ? 'upstream_auth' : res.status === 429 ? 'rate_limited' : res.status === 400 ? 'upstream_bad_request' : 'upstream_error';
-      // رسالة المزود للتشخيص فقط (لا تحتوي نص المخطوطة)
-      let detail = null;
-      try { const e = await res.json(); detail = String(e?.error?.message || '').slice(0, 300); } catch { /* */ }
-      return json({ error: code, status: res.status, detail }, 502, h);
-    }
-    const data = await res.json();
-    await recordUsage(env, data.model || model, data.usage);
-    const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+    const r = await callClaude(env, { system: SYSTEM, content: `${MODES[mode]}${target}\n\n<document>\n${doc}\n</document>`, effort: 'low', maxTokens: 8000 });
+    if (r.error) return json(r.error, 502, h);
+    const text = r.text;
+    const data = { model: r.model, usage: r.usage };
+    const model = r.model;
     let parsed;
     try { parsed = extractJson(text); } catch { return json({ error: 'model_output_invalid' }, 502, h); }
     const ids = new Set(sentences.map((s) => s.id));
@@ -701,8 +687,72 @@ export default {
   },
 };
 
+// ───────── المزودون (7ج) ─────────
+// كل الفحوص تمر من callClaude: تختار المزود الأساسي (Claude افتراضيًا، أو حسب AI_ROUTES لكل فحص)،
+// وإن فشل بعطل من المزود (لا بخطأ في الطلب) تحوّل الطلب نفسه للمزود الآخر إن كان مفعّلًا.
+// المخرجات تمر بعد ذلك بنفس التحقق البرمجي من المعرفات والمقتطفات أيًّا كان النموذج.
+const OPENAI_DEFAULT = 'gpt-6-sol';
+const OPENAI_SMALL_DEFAULT = 'gpt-6-luna';
+const FAILOVER_ERRORS = new Set(['upstream_unreachable', 'upstream_error', 'rate_limited', 'upstream_auth', 'upstream_billing', 'upstream_overloaded']);
+function aiRoutes(env) { try { const x = JSON.parse(env.AI_ROUTES || '{}'); return x && typeof x === 'object' ? x : {}; } catch { return {}; } }
+function primaryProvider(env) {
+  const m = env.__meter || {};
+  if (m.forceProvider) return m.forceProvider;
+  const R = aiRoutes(env);
+  const p = R[m.kind] || R['*'] || 'claude';
+  if (p === 'openai' && env.OPENAI_API_KEY) return 'openai';
+  return env.ANTHROPIC_API_KEY ? 'claude' : (env.OPENAI_API_KEY ? 'openai' : 'claude');
+}
+const hasProvider = (env, p) => (p === 'openai' ? !!env.OPENAI_API_KEY : !!env.ANTHROPIC_API_KEY);
+async function callClaude(env, opts) {
+  const first = primaryProvider(env);
+  const r1 = first === 'openai' ? await callOpenAI(env, opts) : await callAnthropic(env, opts);
+  if (!r1.error) return { ...r1, provider: first };
+  const second = first === 'openai' ? 'claude' : 'openai';
+  if (env.__meter?.forceProvider || env.AI_FALLBACK === 'off' || !hasProvider(env, second) || !FAILOVER_ERRORS.has(r1.error.error)) return r1;
+  const r2 = second === 'openai' ? await callOpenAI(env, opts) : await callAnthropic(env, opts);
+  if (r2.error) return r1; // يُعرض خطأ المزود الأساسي
+  return { ...r2, provider: second, fallbackFrom: first };
+}
+const upstreamCode = (status, detail) => (status === 401 || status === 403 ? 'upstream_auth' : status === 429 ? 'rate_limited' : status === 529 ? 'upstream_overloaded'
+  : /credit balance|billing|quota|insufficient/i.test(detail || '') ? 'upstream_billing' : status === 400 ? 'upstream_bad_request' : 'upstream_error');
+
+/** OpenAI Chat Completions. الاستخدام يُحوَّل لنفس شكل Anthropic ليُحسب بنفس جدول التكاليف. */
+async function callOpenAI(env, { system, content, effort = 'low', maxTokens = 8000, small = false }) {
+  const model = small ? (env.OPENAI_SMALL_MODEL || OPENAI_SMALL_DEFAULT) : (env.OPENAI_MODEL || OPENAI_DEFAULT);
+  const send = (withEffort) => fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ model, max_completion_tokens: maxTokens, ...(withEffort && effort ? { reasoning_effort: effort } : {}), messages: [{ role: 'system', content: system }, { role: 'user', content }] }),
+  });
+  let res;
+  try {
+    res = await send(true);
+    // بعض النماذج لا تقبل reasoning_effort: نعيد المحاولة مرة واحدة بدونه
+    if (res.status === 400 && effort) {
+      const peek = await res.clone().json().catch(() => ({}));
+      if (/reasoning/i.test(String(peek?.error?.message || peek?.error?.param || ''))) res = await send(false);
+    }
+  } catch {
+    return { error: { error: 'upstream_unreachable', provider: 'openai' } };
+  }
+  if (!res.ok) {
+    let detail = null;
+    try { const e = await res.json(); detail = String(e?.error?.message || '').slice(0, 300); } catch { /* */ }
+    return { error: { error: upstreamCode(res.status, detail), status: res.status, detail, provider: 'openai' } };
+  }
+  const data = await res.json();
+  const u = data.usage || {};
+  const cached = Number(u.prompt_tokens_details?.cached_tokens) || 0;
+  const usage = { input_tokens: Math.max(0, (Number(u.prompt_tokens) || 0) - cached), cache_read_input_tokens: cached, output_tokens: Number(u.completion_tokens) || 0 };
+  await recordUsage(env, data.model || model, usage);
+  const ch = data.choices?.[0] || {};
+  const text = typeof ch.message?.content === 'string' ? ch.message.content : '';
+  return { text, model: data.model || model, usage, stop: ch.finish_reason === 'length' ? 'max_tokens' : ch.finish_reason };
+}
+
 /** استدعاء Claude API مع تمرير نص خطأ المزود للتشخيص (لا يحتوي نص المخطوطة). */
-async function callClaude(env, { system, content, effort = 'low', maxTokens = 8000, model: modelOverride = null }) {
+async function callAnthropic(env, { system, content, effort = 'low', maxTokens = 8000, model: modelOverride = null }) {
   const model = modelOverride || env.MODEL || 'claude-sonnet-5-5';
   let res;
   try {
@@ -715,10 +765,9 @@ async function callClaude(env, { system, content, effort = 'low', maxTokens = 80
     return { error: { error: 'upstream_unreachable' } };
   }
   if (!res.ok) {
-    const code = res.status === 401 ? 'upstream_auth' : res.status === 429 ? 'rate_limited' : res.status === 400 ? 'upstream_bad_request' : 'upstream_error';
     let detail = null;
     try { const e = await res.json(); detail = String(e?.error?.message || '').slice(0, 300); } catch { /* */ }
-    return { error: { error: code, status: res.status, detail } };
+    return { error: { error: upstreamCode(res.status, detail), status: res.status, detail, provider: 'claude' } };
   }
   const data = await res.json();
   await recordUsage(env, data.model || model, data.usage);
@@ -771,7 +820,7 @@ async function translate(body, env, h) {
   if (total > TR_MAX_CHARS) return json({ error: 'too_long', maxChars: TR_MAX_CHARS }, 413, h);
   const data = items.map((it) => Object.fromEntries([['id', cleanId(it.id)], ...TR_FIELDS.map((k) => [k, it[k] || ''])]));
   const content = `Target language: ${LANG_NAME[target]}.\n\n<notes>\n${JSON.stringify({ items: data }).replace(/<(\/?notes\b)/gi, '‹$1')}\n</notes>`;
-  const r = await callClaude(env, { system: TR_SYSTEM, content, effort: null, maxTokens: 8000, model: env.TRANSLATE_MODEL || 'claude-haiku-5-5' });
+  const r = await callClaude(env, { system: TR_SYSTEM, content, effort: null, maxTokens: 8000, model: env.TRANSLATE_MODEL || 'claude-haiku-5-5', small: true });
   if (r.error) return json(r.error, 502, h);
   let parsed;
   try { parsed = extractJson(r.text); } catch { return json({ error: 'model_output_invalid' }, 502, h); }
