@@ -7,7 +7,7 @@ import { getLang } from './i18n.js';
 import { PACKAGES } from '../net/store-config.js';
 
 export const TERMS_VERSION = '2026-12-01';
-const CONTACT = 'nabilai.app@gmail.com';
+const CONTACT = 'info@e3raf-on.com';
 
 const T = {
   ar: {

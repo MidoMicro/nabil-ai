@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { getLang } from './i18n.js';
 import { cachedAccount } from '../net/account.js';
 
-export const CONTACT = 'nabilai.app@gmail.com';
+export const CONTACT = 'info@e3raf-on.com';
 
 const T = {
   ar: {
