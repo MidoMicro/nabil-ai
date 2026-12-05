@@ -12,7 +12,7 @@ const S = {
   ar: {
     title: 'التحليل السياقي بالذكاء الاصطناعي',
     sub: 'يقرأ الملخص والطرق والنتائج والجداول والخاتمة معًا: اتساق الأرقام والعينة، توافق الهدف والتصميم والاستنتاج، السببية والتعميم، ادعاءات تحتاج مرجعًا، ونقص الوصف المنهجي. كل ملاحظة تمر بتحقق برمجي من موضعها ومقتطفها قبل العرض.',
-    demo: 'معاينة تجريبية — بدون ذكاء اصطناعي (قاعدة محلية واحدة: عدد المشاركين بين الملخص والنص)', live: 'سيُستخدم Claude عبر خادم Nabil AI',
+    demo: 'معاينة تجريبية — بدون ذكاء اصطناعي (قاعدة محلية واحدة: عدد المشاركين بين الملخص والنص)', live: 'سيُستخدم الذكاء الاصطناعي (Claude أو ChatGPT) عبر خادم Nabil AI',
     run: 'تشغيل التحليل السياقي', rerun: 'إعادة التحليل السياقي', running: 'جارٍ التحليل السياقي… قد يستغرق دقيقة.', runningN: 'جارٍ التحليل السياقي… الدفعة {i} من {n}.',
     notRun: 'لم يُشغَّل بعد على هذا التشغيل.', lastRun: 'آخر تحليل: {d} — النموذج: {m} — إصدار التعليمات: {v}',
     accepted: 'ملاحظات موثقة أُضيفت: {n}', rejectedN: 'ملاحظات حُجبت لفشل التحقق: {n}', showRejected: 'لماذا حُجبت؟',
@@ -30,7 +30,7 @@ const S = {
   en: {
     title: 'Contextual AI analysis',
     sub: 'Reads the abstract, methods, results, tables and conclusion together: numeric/sample consistency, aim–design–conclusion alignment, causality and generalisation, claims needing a citation, and methods gaps. Every finding is programmatically verified against its location and excerpt before display.',
-    demo: 'Demo preview — no AI (one local rule: participant count, abstract vs text)', live: 'Claude will be used via the Nabil AI server',
+    demo: 'Demo preview — no AI (one local rule: participant count, abstract vs text)', live: 'AI (Claude or ChatGPT) will be used via the Nabil AI server',
     run: 'Run contextual analysis', rerun: 'Re-run contextual analysis', running: 'Running contextual analysis… this may take a minute.', runningN: 'Running contextual analysis… batch {i} of {n}.',
     notRun: 'Not run yet for this run.', lastRun: 'Last analysis: {d} — model: {m} — prompt version: {v}',
     accepted: 'Verified findings added: {n}', rejectedN: 'Findings withheld (verification failed): {n}', showRejected: 'Why withheld?',

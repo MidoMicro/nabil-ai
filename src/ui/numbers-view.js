@@ -13,7 +13,7 @@ const T = {
   ar: {
     title: 'اتساق الأرقام عبر المخطوطة',
     sub: 'يرسل من كل موضع جمله الحاملة للأرقام فقط — من المخطوطة كلها في طلب واحد — ليقارن القيم المتباعدة التي لا تجتمع في دفعة واحدة من التحليل السياقي. لا يحكم على نقص أو غياب، ولا يفحص المواضع الخالية من الأرقام.',
-    live: 'سيُستخدم Claude عبر خادم Nabil AI', demo: 'يحتاج الاتصال بالخادم الوسيط',
+    live: 'سيُستخدم الذكاء الاصطناعي (Claude أو ChatGPT) عبر خادم Nabil AI', demo: 'يحتاج الاتصال بالخادم الوسيط',
     run: 'فحص اتساق الأرقام', rerun: 'إعادة فحص الأرقام', running: 'جارٍ فحص الأرقام… قد يستغرق دقيقة.',
     notRun: 'لم يُشغَّل بعد على هذا التشغيل.',
     lastRun: 'آخر فحص: {d} — النموذج: {m} — إصدار التعليمات: {v}',
@@ -30,7 +30,7 @@ const T = {
   en: {
     title: 'Numeric consistency across the manuscript',
     sub: 'Sends each location’s number-bearing sentences only — from the whole manuscript in one request — to compare values that sit far apart and never meet in a single contextual batch. It makes no judgement about missing content and does not check locations without numbers.',
-    live: 'Claude will be used via the Nabil AI server', demo: 'Needs the proxy connection',
+    live: 'AI (Claude or ChatGPT) will be used via the Nabil AI server', demo: 'Needs the proxy connection',
     run: 'Check numeric consistency', rerun: 'Re-check numbers', running: 'Checking numbers… this may take a minute.',
     notRun: 'Not run yet for this run.',
     lastRun: 'Last check: {d} — model: {m} — prompt version: {v}',

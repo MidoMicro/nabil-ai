@@ -14,7 +14,7 @@ const S = {
   ar: {
     title: 'اسأل عن نتائج هذا التشغيل',
     sub: 'يجيب من الملاحظات الموجودة وجدول الفحوص فقط: يشرح سبب ظهور ملاحظة، ويجمع الملاحظات المتشابهة، ويرتبها، ويصوغ مسودة رد مرتبطة بملاحظة. لا يقرأ المخطوطة كاملة، ولا يُنشئ ملاحظة جديدة، ولا يحكم بجاهزية المخطوطة، ولا يغيّر أي حالة أو ملف.',
-    demo: 'معاينة تجريبية — قواعد محلية بسيطة بلا ذكاء اصطناعي، لعرض الطريقة فقط', live: 'سيُستخدم Claude عبر خادم Nabil AI',
+    demo: 'معاينة تجريبية — قواعد محلية بسيطة بلا ذكاء اصطناعي، لعرض الطريقة فقط', live: 'سيُستخدم الذكاء الاصطناعي (Claude أو ChatGPT) عبر خادم Nabil AI',
     left: 'المتبقي لهذا المشروع: {n} من {cap} رسالة', capReached: 'بلغت الحد الأقصى ({cap} رسالة) لهذا المشروع. لن يُرسل أي طلب آخر من هذه البطاقة.',
     capWhy: 'السقف يحمي رصيد حسابك: كل رسالة تكلّف طلبًا للذكاء الاصطناعي، حتى الرد الذي يرفضه التحقق.',
     ph: 'اكتب سؤالك عن الملاحظات… مثال: لماذا ظهرت هذه الملاحظة؟', send: 'أرسل', sending: 'جارٍ إعداد رد موثّق…',
@@ -48,7 +48,7 @@ const S = {
   en: {
     title: 'Ask about this run’s results',
     sub: 'Answers from the existing findings and the checks table only: explains why a finding was raised, groups and orders findings, and drafts a reply tied to one finding. It does not read the whole manuscript, create new findings, judge whether the manuscript is ready, or change any status or file.',
-    demo: 'Demo preview — simple local rules, no AI, to show the workflow only', live: 'Claude will be used via the Nabil AI server',
+    demo: 'Demo preview — simple local rules, no AI, to show the workflow only', live: 'AI (Claude or ChatGPT) will be used via the Nabil AI server',
     left: 'Left for this project: {n} of {cap} messages', capReached: 'You have reached the limit ({cap} messages) for this project. No further request will be sent from this card.',
     capWhy: 'The limit protects your account balance: every message costs an AI request, even a reply the verifier rejects.',
     ph: 'Ask about the findings… e.g. why was this finding raised?', send: 'Send', sending: 'Preparing a verified reply…',
