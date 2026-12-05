@@ -10,6 +10,7 @@ import { academicView, settingsView, installSlotConfirm } from './ui/academic-vi
 import { adminView } from './ui/admin-view.js';
 import { privacyView } from './ui/privacy-view.js';
 import { termsView } from './ui/terms-view.js';
+import { supportView } from './ui/support-view.js';
 import { brandMark } from './ui/brand.js';
 import { contextualCard, translateBanner } from './ui/contextual-view.js';
 import { citationMatchCard } from './ui/citation-match-view.js';
@@ -22,7 +23,7 @@ import { homeSections } from './ui/home-view.js';
 import { fetchMe } from './net/billing.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.26.0';
+const APP_VERSION = '0.27.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -81,6 +82,7 @@ function shell(...content) {
         nav('sparkle', t('navAcademic'), () => go('#academic'), ui.view === 'academic'),
         nav('archive', t('navBackup'), () => go('#backup'), ui.view === 'backup'),
         nav('shield', t('navPrivacy'), () => go('#privacy'), ui.view === 'privacy'),
+        nav('reply', t('navSupport'), () => go('#support'), ui.view === 'support'),
         nav('gear', t('navSettings'), () => go('#settings'), ui.view === 'settings'),
         h('div', { class: 'rail-spacer' }),
         h('button', { class: 'rail-btn rail-lang', onclick: switchLang, title: t('langSwitchTitle'), lang: getLang() === 'ar' ? 'en' : 'ar' }, h('span', { class: 'lang-chip' }, t('langSwitchShort')), h('span', {}, t('langSwitch'))),
@@ -90,7 +92,7 @@ function shell(...content) {
     h('footer', { class: 'footer' },
       h('div', {}, `Nabil AI ${APP_VERSION} · ${ENGINE_VERSION}`),
       h('div', {}, t('footer')),
-      h('nav', { class: 'footer-links' }, h('a', { href: '#privacy' }, t('navPrivacy')), h('a', { href: '#terms' }, t('navTerms'))),
+      h('nav', { class: 'footer-links' }, h('a', { href: '#privacy' }, t('navPrivacy')), h('a', { href: '#terms' }, t('navTerms')), h('a', { href: '#support' }, t('navSupport'))),
     ),
   );
 }
@@ -667,7 +669,8 @@ async function route() {
   await render();
   if (keep) window.scrollTo(0, y);
 }
-window.addEventListener('hashchange', () => { ui.keepScroll = false; route(); });
+// الصفحة السابقة تُذكر في رسالة الدعم (اسم المسار فقط، مثل #academic؛ معرّف المشروع يُختصر إلى #p-)
+window.addEventListener('hashchange', (e) => { try { const prev = new URL(e.oldURL).hash || '#home'; if (prev !== '#support') ui.fromHash = prev.startsWith('#p-') ? '#p-…' : prev; } catch { /* */ } ui.keepScroll = false; route(); });
 
 async function render() {
   // مسارات بسيطة متوافقة مع معاينة Claude: #home ، #new ، #backup ، #p-<id>
@@ -679,6 +682,7 @@ async function render() {
     else if (name === 'settings') { ui.view = 'settings'; shell(settingsView(route)); }
     else if (name === 'privacy') { ui.view = 'privacy'; shell(privacyView()); }
     else if (name === 'terms') { ui.view = 'privacy'; shell(termsView()); }
+    else if (name === 'support') { ui.view = 'support'; shell(supportView({ version: APP_VERSION, from: ui.fromHash })); }
     else if (name === 'admin') { ui.view = 'settings'; shell(adminView()); }
     else if (name.startsWith('p-')) {
       const id = name.slice(2);

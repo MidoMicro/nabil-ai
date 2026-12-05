@@ -548,3 +548,9 @@ html[lang="en"] .hero3 h1 { letter-spacing: -.03em; }
 .cost-day-v { text-align: end; }
 .track-table td.neg { color: var(--err); font-weight: 600; }
 .track-table td.pos { color: var(--ok); font-weight: 600; }
+/* 7ب تواصل معنا */
+.support-mail { font-size: 1.3rem; font-weight: 700; color: var(--navy); margin-bottom: .8rem; text-align: start; }
+.support-faq { border-top: 1px solid var(--line); padding: .7rem 0; }
+.support-faq:first-of-type { border-top: 0; }
+.support-faq summary { cursor: pointer; font-weight: 600; }
+.support-faq p { margin: .5rem 0 0; line-height: 1.8; }
