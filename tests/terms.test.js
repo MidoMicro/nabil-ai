@@ -15,6 +15,9 @@ describe('صفحة الشروط', () => {
       expect(text).toContain(`${num('SLOT_ASSISTANT')}`);
       expect(text).toContain(`${num('SLOT_DAYS')}`);
       expect(text).toContain(`${num('TRIAL_ASSISTANT')}`);
+      expect(text).toContain(`**${num('ACADEMIC_PER_CREDIT')} `);
+      expect(text).toContain(`**${num('ACADEMIC_PER_TRIAL')} `);
+      expect(text).toContain(`**${num('ACADEMIC_DAILY')} `);
     });
     it(`${lang}: الباقات من store-config`, () => {
       const t = _test.packsText(lang);

@@ -36,7 +36,7 @@ const CM_MAX_ITEMS = 400;
 const CM_MAX_CHARS = 28000;
 const AS_PROMPT_VERSION = 'assistant-1.0';
 const AUTH_VERSION = 'auth-1.1';
-const BILLING_VERSION = 'billing-1.2';
+const BILLING_VERSION = 'billing-1.3';
 const COST_VERSION = 'cost-1.0';
 const PROVIDER_VERSION = 'providers-1.0';
 const AS_MAX_CHARS = 34000;
@@ -291,6 +291,10 @@ const TRIAL_RUNS = 2;
 const TRIAL_MAX_CALLS = 60;
 const TRIAL_ASSISTANT = 10;
 const ACADEMIC_DAILY = 30;
+// «الصياغة الأكاديمية» لها سقف كلي لكل حساب (قرار المالك 5 ديسمبر): كل رصيد مخطوطة يضيف 20 طلبًا، ورصيد العرض الأول 5.
+// السقف اليومي يبقى حماية إضافية. هكذا لا يستطيع أحد أن يصرف أكثر مما دفع.
+const ACADEMIC_PER_CREDIT = 20;
+const ACADEMIC_PER_TRIAL = 5;
 const PROJECT_RE = /^[A-Za-z0-9_-]{4,64}$/;
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, uid TEXT, credits INTEGER NOT NULL DEFAULT 0, offer_used INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, last_seen TEXT)',
@@ -311,6 +315,7 @@ const MIGRATIONS = [
   'ALTER TABLE slots ADD COLUMN calls_max INTEGER',
   'ALTER TABLE slots ADD COLUMN assistant_max INTEGER',
   'ALTER TABLE slots ADD COLUMN trial INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE users ADD COLUMN acad_left INTEGER',
 ];
 const schemaDone = new WeakSet();
 async function ensureSchema(db) {
@@ -329,7 +334,9 @@ async function touchUser(db, who) {
   await db.prepare('INSERT INTO users (email, uid, created_at, last_seen) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET uid = excluded.uid, last_seen = excluded.last_seen')
     .bind(who.email, who.uid || null, t, t).run();
 }
-const getUser = (db, email) => db.prepare('SELECT email, credits, offer_used, offer_credits, created_at, last_seen FROM users WHERE email = ?').bind(email).first();
+const getUser = (db, email) => db.prepare('SELECT email, credits, offer_used, offer_credits, acad_left, created_at, last_seen FROM users WHERE email = ?').bind(email).first();
+/** يضيف (أو يسحب بالسالب) من رصيد الصياغة. NULL = لم يُحسب بعد، فيُحسب لاحقًا من الرصيد نفسه. */
+const addAcademic = (db, email, n) => db.prepare('UPDATE users SET acad_left = MAX(0, acad_left + ?) WHERE email = ? AND acad_left IS NOT NULL').bind(n, email).run();
 const getSlot = (db, email, pid) => db.prepare('SELECT * FROM slots WHERE email = ? AND project_id = ?').bind(email, pid).first();
 const lim = (s) => ({ runs: s.runs_max ?? SLOT_RUNS, calls: s.calls_max ?? SLOT_MAX_CALLS, assistant: s.assistant_max ?? SLOT_ASSISTANT });
 const slotView = (s) => (s ? { projectId: s.project_id, openedAt: s.opened_at, expiresAt: s.expires_at, trial: !!s.trial, runsUsed: JSON.parse(s.runs || '[]').length, runsMax: lim(s).runs, calls: s.calls, callsMax: lim(s).calls, assistant: s.assistant, assistantMax: lim(s).assistant } : null);
@@ -377,21 +384,40 @@ async function chargeProjectCall(db, email, pid, runId, assistantCall) {
   return 'busy';
 }
 
-/** «الصياغة الأكاديمية» ليست مشروعًا: حد يومي لمن لديه رصيد أو خانة نشطة. */
-async function chargeAcademic(db, email) {
+/** حساب رصيد الصياغة لأول مرة للحسابات القديمة: من الرصيد الحالي والخانات النشطة. */
+async function ensureAcademic(db, email) {
   const u = await getUser(db, email);
-  const active = await db.prepare('SELECT COUNT(*) AS n FROM slots WHERE email = ? AND expires_at > ?').bind(email, nowIso()).first();
-  if (!(u?.credits > 0) && !(active?.n > 0)) return 'no_credits';
+  if (!u) return null;
+  if (u.acad_left != null) return u.acad_left;
+  const act = (await db.prepare('SELECT trial FROM slots WHERE email = ? AND expires_at > ?').bind(email, nowIso()).all()).results || [];
+  const regular = Math.max(0, (u.credits || 0) - (u.offer_credits || 0));
+  const n = regular * ACADEMIC_PER_CREDIT + (u.offer_credits || 0) * ACADEMIC_PER_TRIAL + act.reduce((a, x) => a + (x.trial ? ACADEMIC_PER_TRIAL : ACADEMIC_PER_CREDIT), 0);
+  await db.prepare('UPDATE users SET acad_left = ? WHERE email = ? AND acad_left IS NULL').bind(n, email).run();
+  return (await getUser(db, email))?.acad_left ?? n;
+}
+
+/** «الصياغة الأكاديمية» ليست مشروعًا: سقف كلي من الرصيد المشترى + حد يومي. */
+async function chargeAcademic(db, email) {
+  const left = await ensureAcademic(db, email);
+  if (left == null) return 'no_credits';
+  const took = await db.prepare('UPDATE users SET acad_left = acad_left - 1 WHERE email = ? AND acad_left > 0').bind(email).run();
+  if (!changes(took)) {
+    const u = await getUser(db, email);
+    const active = await db.prepare('SELECT COUNT(*) AS n FROM slots WHERE email = ? AND expires_at > ?').bind(email, nowIso()).first();
+    return (u?.credits > 0) || (active?.n > 0) ? 'academic_exhausted' : 'no_credits';
+  }
   const day = nowIso().slice(0, 10);
   const r = await db.prepare("INSERT INTO usage_daily (email, day, kind, n) VALUES (?, ?, 'academic', 1) ON CONFLICT(email, day, kind) DO UPDATE SET n = n + 1 WHERE usage_daily.n < ?")
     .bind(email, day, ACADEMIC_DAILY).run();
-  return changes(r) ? null : 'daily_cap';
+  if (changes(r)) return null;
+  await db.prepare('UPDATE users SET acad_left = acad_left + 1 WHERE email = ?').bind(email).run(); // الحد اليومي: لا يُحتسب
+  return 'daily_cap';
 }
 
 async function meView(db, who) {
   const u = await getUser(db, who.email);
   const rows = (await db.prepare('SELECT * FROM slots WHERE email = ? AND expires_at > ? ORDER BY opened_at DESC LIMIT 50').bind(who.email, nowIso()).all()).results || [];
-  return { ok: true, role: who.role, email: who.email, billing: true, credits: u?.credits ?? 0, offerUsed: !!u?.offer_used, trialCredits: u?.offer_credits ?? 0, slots: rows.map(slotView), billingVersion: BILLING_VERSION };
+  return { ok: true, role: who.role, email: who.email, billing: true, credits: u?.credits ?? 0, offerUsed: !!u?.offer_used, trialCredits: u?.offer_credits ?? 0, academicLeft: u ? await ensureAcademic(db, who.email) : 0, slots: rows.map(slotView), billingVersion: BILLING_VERSION };
 }
 
 async function adminUsers(db, body) {
@@ -414,6 +440,7 @@ async function adminGrant(db, body) {
   await db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?) ON CONFLICT(email) DO NOTHING').bind(email, t).run();
   const r = await db.prepare('UPDATE users SET credits = credits + ?, offer_credits = MIN(offer_credits, credits + ?) WHERE email = ? AND credits + ? >= 0').bind(amount, amount, email, amount).run();
   if (!changes(r)) return { error: 'would_go_negative', status: 400 };
+  await addAcademic(db, email, amount * ACADEMIC_PER_CREDIT);
   await db.prepare("INSERT INTO ledger (email, delta, reason, note, created_at) VALUES (?, ?, 'admin_grant', ?, ?)").bind(email, amount, note || null, t).run();
   const u = await getUser(db, email);
   return { ok: true, email, credits: u.credits };
@@ -534,7 +561,10 @@ async function payhipWebhook(request, env, token) {
       if (u?.offer_used) note = [note, 'العرض الأول اشتُري مرة أخرى'].filter(Boolean).join(' · ');
       await db.prepare('UPDATE users SET offer_used = 1, offer_credits = offer_credits + ? WHERE email = ?').bind(offerCredits, email).run();
     }
-    if (credits > 0) await db.prepare('UPDATE users SET credits = credits + ? WHERE email = ?').bind(credits, email).run();
+    if (credits > 0) {
+      await db.prepare('UPDATE users SET credits = credits + ? WHERE email = ?').bind(credits, email).run();
+      await addAcademic(db, email, (credits - offerCredits) * ACADEMIC_PER_CREDIT + offerCredits * ACADEMIC_PER_TRIAL);
+    }
     await db.prepare("INSERT INTO ledger (email, delta, reason, ref, note, created_at) VALUES (?, ?, 'payhip_paid', ?, ?, ?)").bind(email, credits, txn, note, t).run();
     return json({ ok: true, credited: credits });
   }
@@ -554,7 +584,10 @@ async function payhipWebhook(request, env, token) {
     const u = await getUser(db, pay.email);
     const take = Math.min(more, u?.credits ?? 0); // ما صُرف في خانات مفتوحة لا يُسحب
     await db.prepare('UPDATE payments SET refunded_at = ?, refunded_credits = refunded_credits + ?, status = ? WHERE txn_id = ?').bind(t, more, share >= 1 ? 'refunded' : 'partially_refunded', txn).run();
-    if (take > 0) await db.prepare('UPDATE users SET credits = credits - ?, offer_credits = MIN(offer_credits, credits - ?) WHERE email = ? AND credits >= ?').bind(take, take, pay.email, take).run();
+    if (take > 0) {
+      await db.prepare('UPDATE users SET credits = credits - ?, offer_credits = MIN(offer_credits, credits - ?) WHERE email = ? AND credits >= ?').bind(take, take, pay.email, take).run();
+      await addAcademic(db, pay.email, -take * ACADEMIC_PER_CREDIT);
+    }
     const note = take < more ? `استُرد ${more} وكان المتاح ${take} فقط (الباقي صُرف على مشاريع)` : null;
     await db.prepare("INSERT INTO ledger (email, delta, reason, ref, note, created_at) VALUES (?, ?, 'payhip_refund', ?, ?, ?)").bind(pay.email, -take, txn, note, t).run();
     return json({ ok: true, removed: take });

@@ -683,7 +683,7 @@ export async function runReferenceCheckFor(projectId, runId, { onProgress = null
 // المحادثة قراءة فقط: لا تغيّر ملاحظة ولا ملفًا. تُحفظ مع التشغيل وتُحذف مع المشروع.
 // السقف لكل مشروع ويُفحص قبل أي طلب، فبلوغه يوقف الإرسال بلا أي اتصال بالخادم.
 
-const NO_SPEND = new Set(['network', 'slot_declined', 'no_credits', 'slot_required', 'slot_expired', 'slot_runs_exhausted', 'slot_calls_exhausted', 'assistant_cap', 'daily_cap', 'billing_unavailable', 'busy', 'bad_access_code', 'sign_in_required', 'not_enabled', 'token_expired', 'bad_token', 'email_not_verified', 'auth_unavailable', 'auth_not_configured', 'origin_not_allowed', 'not_configured', 'empty_question', 'question_too_long']);
+const NO_SPEND = new Set(['network', 'slot_declined', 'no_credits', 'slot_required', 'slot_expired', 'slot_runs_exhausted', 'slot_calls_exhausted', 'assistant_cap', 'daily_cap', 'academic_exhausted', 'billing_unavailable', 'busy', 'bad_access_code', 'sign_in_required', 'not_enabled', 'token_expired', 'bad_token', 'email_not_verified', 'auth_unavailable', 'auth_not_configured', 'origin_not_allowed', 'not_configured', 'empty_question', 'question_too_long']);
 
 export function assistantUsage(p) {
   const used = p?.assistant?.used || 0;

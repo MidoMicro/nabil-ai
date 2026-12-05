@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { getLang } from './i18n.js';
 import { PACKAGES } from '../net/store-config.js';
 
-export const TERMS_VERSION = '2026-12-01';
+export const TERMS_VERSION = '2026-12-05';
 const CONTACT = 'info@e3raf-on.com';
 
 const T = {
@@ -29,6 +29,7 @@ const T = {
         'الفحوص البرمجية مجانية دائمًا. فحوص الذكاء الاصطناعي تحتاج رصيد مخطوطة.',
         'رصيد المخطوطة الواحدة يُخصم مرة واحدة عند أول فحص بالذكاء الاصطناعي في المشروع، بعد ظهور نافذة تأكيد وموافقتك. ويفتح للمشروع خانة تشمل: **4 تشغيلات** لفحوص الذكاء، و**20 رسالة** للمساعد، لمدة **60 يومًا** من الفتح.',
         'عرض المخطوطة الأولى ({p1}) مرة واحدة لكل حساب، ويشمل **تشغيلين** و**10 رسائل** للمساعد لمدة 60 يومًا.',
+        '**«الصياغة الأكاديمية»** (خارج المشاريع): كل رصيد مخطوطة يضيف **20 طلبًا** إلى حسابك، ورصيد العرض الأول **5 طلبات**، وبحد أقصى **30 طلبًا في اليوم**. الطلبات غير المستخدمة تبقى في حسابك.',
         'الباقات الحالية: {packs}. الرصيد غير المستخدم لا ينتهي، ولا يُحوَّل إلى حساب آخر، ولا يُستبدل نقدًا إلا وفق سياسة الاسترداد أدناه.',
       ]],
       ['٥. الدفع', [
@@ -77,6 +78,7 @@ const T = {
         'Programmatic checks are always free. AI checks need a manuscript credit.',
         'One credit is deducted once, at the first AI check in a project, after a confirmation dialog and your consent. It opens a slot for that project with **4 runs** of AI checks and **20 assistant messages** for **60 days** from opening.',
         'The first-manuscript offer ({p1}) is once per account and includes **2 runs** and **10 assistant messages** for 60 days.',
+        '**Academic Style** (outside projects): each manuscript credit adds **20 requests** to your account, and the first-manuscript offer credit **5 requests**, with at most **30 requests per day**. Unused requests stay in your account.',
         'Current packs: {packs}. Unused credits do not expire, cannot be transferred to another account, and are not exchanged for cash except under the refund policy below.',
       ]],
       ['5. Payment', [
