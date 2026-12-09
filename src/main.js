@@ -24,7 +24,7 @@ import { homeSections, pricingView } from './ui/home-view.js';
 import { fetchMe } from './net/billing.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.29.0';
+const APP_VERSION = '0.29.1';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -58,7 +58,14 @@ function accountChip() {
       label.textContent = show(creditsCache);
     })();
   }
-  return h('a', { class: 'acct-chip', href: '#settings', title: acc.email }, icon('credit', 16), label);
+  // رصيد صفر: الشريحة تتلوّن خفيفًا وتفتح صفحة «الأسعار» مباشرة (0.29.1)
+  const empty = creditsCache === 0;
+  const chip = h('a', { class: `acct-chip ${empty ? 'acct-empty' : ''}`, href: empty ? '#pricing' : '#settings', title: acc.email }, icon('credit', 16), label);
+  if (creditsCache === 'loading') {
+    const wait = setInterval(() => { if (creditsCache !== 'loading') { clearInterval(wait); if (creditsCache === 0) { chip.classList.add('acct-empty'); chip.setAttribute('href', '#pricing'); } } }, 300);
+    setTimeout(() => clearInterval(wait), 15000);
+  }
+  return chip;
 }
 
 // ================= الهيكل العام: شريط علوي + شريط خدمات جانبي (جهة البداية) =================
@@ -77,17 +84,19 @@ function shell(...content) {
     ),
     h('div', { class: 'frame' },
       h('nav', { class: 'rail', 'aria-label': 'services' },
+        // 0.29.1: ثلاث مجموعات — الشغل فوق، ثم الحساب، ثم المساعدة؛ «نسخ احتياطي» انتقل إلى الإعدادات
         nav('home', t('navHome'), () => go('#home'), ui.view === 'home' || ui.view === 'project'),
         nav('plus', t('navNew'), () => go('#new'), ui.view === 'new'),
         nav('flask', t('navDemo'), () => createDemo(), false),
         nav('map', t('navGuide'), () => openGuide(), false),
         nav('sparkle', t('navAcademic'), () => go('#academic'), ui.view === 'academic'),
+        h('div', { class: 'rail-spacer' }),
         nav('credit', t('navPricing'), () => go('#pricing'), ui.view === 'pricing'),
-        nav('archive', t('navBackup'), () => go('#backup'), ui.view === 'backup'),
+        nav('gear', t('navSettings'), () => go('#settings'), ui.view === 'settings' || ui.view === 'backup'),
+        h('hr', { class: 'rail-sep', 'aria-hidden': 'true' }),
         nav('shield', t('navPrivacy'), () => go('#privacy'), ui.view === 'privacy'),
         nav('reply', t('navSupport'), () => go('#support'), ui.view === 'support'),
-        nav('gear', t('navSettings'), () => go('#settings'), ui.view === 'settings'),
-        h('div', { class: 'rail-spacer' }),
+        h('hr', { class: 'rail-sep', 'aria-hidden': 'true' }),
         h('button', { class: 'rail-btn rail-lang', onclick: switchLang, title: t('langSwitchTitle'), lang: getLang() === 'ar' ? 'en' : 'ar' }, h('span', { class: 'lang-chip' }, t('langSwitchShort')), h('span', {}, t('langSwitch'))),
       ),
       h('main', { class: 'container' }, ...content),

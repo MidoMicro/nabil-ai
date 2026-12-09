@@ -621,3 +621,8 @@ html[dir="rtl"] .buy-tile .plan-flag { left: .7rem; } html[dir="ltr"] .buy-tile 
 .buy-price { font: 700 1.6rem/1.2 Inter, sans-serif; color: var(--navy); }
 .buy-tile .btn { margin-top: .4rem; justify-content: center; }
 @media (max-width: 600px) { .buy-tiles { grid-template-columns: minmax(0, 1fr); } .buy-tile { grid-template-columns: 1fr auto; text-align: start; align-items: center; } .buy-tile .btn { grid-column: 1 / -1; } }
+
+/* 0.29.1 مجموعات القائمة الجانبية + شريحة رصيد صفر */
+.rail-sep { border: 0; border-top: 1px solid var(--line); margin: .25rem .5rem; }
+.acct-chip.acct-empty { background: #fff3dc; border-color: #e8c27a; color: #8a5a00; }
+@media (max-width: 760px) { .rail-sep { display: none; } }

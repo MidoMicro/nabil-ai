@@ -353,7 +353,7 @@ export function settingsView(rerender) {
     status,
   );
   if (!accountsEnabled()) {
-    return h('div', { class: 'card form' }, h('h1', {}, icon('gear', 24), ' ', A('setTitle')), admin, h('div', { class: 'alert alert-info small' }, A('privacy')));
+    return h('div', { class: 'card form' }, h('h1', {}, icon('gear', 24), ' ', A('setTitle')), admin, h('div', { class: 'card row between wrap' }, h('div', {}, h('strong', {}, getLang() === 'ar' ? 'نسخ احتياطي' : 'Backup'), h('div', { class: 'muted small' }, getLang() === 'ar' ? 'صدّر مشاريعك وتقاريرك من هذا المتصفح إلى ملف، أو استوردها على جهاز آخر.' : 'Export your projects and reports from this browser to a file, or import them on another device.')), h('a', { class: 'btn btn-sm', href: '#backup' }, icon('archive', 16), ' ', getLang() === 'ar' ? 'افتح النسخ الاحتياطي' : 'Open backup')), h('div', { class: 'alert alert-info small' }, A('privacy')));
   }
   return h('div', { class: 'form' },
     h('h1', {}, icon('gear', 24), ' ', A('setTitle')),
@@ -364,6 +364,8 @@ export function settingsView(rerender) {
       admin,
       s.accessCode && h('a', { class: 'btn btn-sm', href: '#admin' }, icon('gear', 16), ' ', A('adminOpen')),
     ),
+    // «نسخ احتياطي» خرج من القائمة الجانبية (0.29.1) وصار هنا
+    h('div', { class: 'card row between wrap' }, h('div', {}, h('strong', {}, getLang() === 'ar' ? 'نسخ احتياطي' : 'Backup'), h('div', { class: 'muted small' }, getLang() === 'ar' ? 'صدّر مشاريعك وتقاريرك من هذا المتصفح إلى ملف، أو استوردها على جهاز آخر.' : 'Export your projects and reports from this browser to a file, or import them on another device.')), h('a', { class: 'btn btn-sm', href: '#backup' }, icon('archive', 16), ' ', getLang() === 'ar' ? 'افتح النسخ الاحتياطي' : 'Open backup')),
     h('div', { class: 'alert alert-info small' }, A('privacy')),
   );
 }
