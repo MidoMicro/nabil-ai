@@ -607,3 +607,4 @@ html[dir="rtl"] .have-cta .ico { transform: scaleX(-1); }
   .have-card .have-ico { grid-row: span 3; width: 2.2rem; height: 2.2rem; }
   .ready-row { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
 }
+.pricing-page .home-sec { border-top: 0; padding-top: .4rem; }

@@ -20,7 +20,7 @@ import { compareView } from './ui/compare-view.js';
 import { replyPlanView } from './ui/reply-plan-view.js';
 import { assistantCard } from './ui/assistant-view.js';
 import { accountsEnabled } from './net/firebase-config.js';
-import { homeSections } from './ui/home-view.js';
+import { homeSections, pricingView } from './ui/home-view.js';
 import { fetchMe } from './net/billing.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
@@ -82,6 +82,7 @@ function shell(...content) {
         nav('flask', t('navDemo'), () => createDemo(), false),
         nav('map', t('navGuide'), () => openGuide(), false),
         nav('sparkle', t('navAcademic'), () => go('#academic'), ui.view === 'academic'),
+        nav('credit', t('navPricing'), () => go('#pricing'), ui.view === 'pricing'),
         nav('archive', t('navBackup'), () => go('#backup'), ui.view === 'backup'),
         nav('shield', t('navPrivacy'), () => go('#privacy'), ui.view === 'privacy'),
         nav('reply', t('navSupport'), () => go('#support'), ui.view === 'support'),
@@ -94,7 +95,7 @@ function shell(...content) {
     h('footer', { class: 'footer' },
       h('div', {}, `Nabil AI ${APP_VERSION} · ${ENGINE_VERSION}`),
       h('div', {}, t('footer')),
-      h('nav', { class: 'footer-links' }, h('a', { href: '#privacy' }, t('navPrivacy')), h('a', { href: '#terms' }, t('navTerms')), h('a', { href: '#support' }, t('navSupport'))),
+      h('nav', { class: 'footer-links' }, h('a', { href: '#pricing' }, t('navPricing')), h('a', { href: '#privacy' }, t('navPrivacy')), h('a', { href: '#terms' }, t('navTerms')), h('a', { href: '#support' }, t('navSupport'))),
     ),
   );
 }
@@ -693,6 +694,7 @@ async function render() {
     else if (name === 'settings') { ui.view = 'settings'; shell(settingsView(route)); }
     else if (name === 'privacy') { ui.view = 'privacy'; shell(privacyView()); }
     else if (name === 'terms') { ui.view = 'privacy'; shell(termsView()); }
+    else if (name === 'pricing') { ui.view = 'pricing'; shell(pricingView()); }
     else if (name === 'support') { ui.view = 'support'; shell(supportView({ version: APP_VERSION, from: ui.fromHash })); }
     else if (name === 'admin') { ui.view = 'settings'; shell(adminView()); }
     else if (name.startsWith('p-')) {

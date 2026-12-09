@@ -258,6 +258,12 @@ export function homeSections({ projectsSection, onDemo, persistentWarning }) {
   );
   void checks; // قائمة الفحوص الست حلّت محلها بطاقات «إيه اللي عندك دلوقتي؟» (0.29.0)
   return hasProjects
-    ? [persistentWarning, have, projectsSection, pricing(), trust]
-    : [persistentWarning, hero, have, how, readiness(onDemo, { compact: true }), pricing(), trust, projectsSection];
+    ? [persistentWarning, have, projectsSection, trust]
+    : [persistentWarning, hero, have, how, readiness(onDemo, { compact: true }), trust, projectsSection];
+}
+
+/** صفحة «الأسعار» المستقلة (0.29.0): الباقات خرجت من الرئيسية وتُفتح من أيقونة في القائمة الجانبية. */
+export function pricingView() {
+  const sec = pricing();
+  return h('div', { class: 'pricing-page' }, sec || h('div', { class: 'empty' }, getLang() === 'ar' ? 'الشراء غير مفعّل حاليًا.' : 'Purchasing is not enabled right now.'));
 }
