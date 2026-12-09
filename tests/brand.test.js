@@ -9,7 +9,8 @@ const css = read('src/styles.css');
 const brand = read('src/ui/brand.js');
 const html = read('index.html');
 
-const NAVY = '#0F2E44'; const BLUE = '#1F5F8B'; const AMBER = '#E8A33D';
+// 0.30.0: عائلة «اعرف أون» — الأسماء القديمة للمتغيرات باقية (navy = الأخضر الغامق، amber = الليموني)
+const NAVY = '#17392B'; const BLUE = '#22573F'; const AMBER = '#D4EC7A';
 
 describe('ألوان الهوية', () => {
   it('متغيرات CSS تحمل ألوان الهوية الثلاثة', () => {
@@ -23,7 +24,7 @@ describe('ألوان الهوية', () => {
     expect(REVIEW_COLORS).toEqual({ changed: 'C00000', deleted: '1F7A1F', authorDecision: '1F5F8B' });
   });
 
-  it('الشعار: فقاعتان وسطرا التعليق وعلامة صح كهرمانية على الفاتح', () => {
+  it('الشعار: فقاعتان وسطرا التعليق وعلامة صح ليمونية على الفاتح', () => {
     for (const d of ['M26 18H64', 'M28 34H60M28 46H50', 'M58 50H96', 'M64 72L73 81L90 62']) expect(brand).toContain(d);
     expect(brand).toContain(AMBER);
     expect(brand).toContain(NAVY);
@@ -53,7 +54,7 @@ describe('الخطوط محلية لا خارجية', () => {
 });
 
 describe('الأيقونات', () => {
-  it('الصفحة تشير إلى أيقونات موجودة، والأيقونة بخلفية كحلي', () => {
+  it('الصفحة تشير إلى أيقونات موجودة، والأيقونة بخلفية خضراء غامقة', () => {
     for (const f of ['favicon.ico', 'icon.svg', 'icon-180.png', 'manifest.webmanifest']) {
       expect(html).toContain(`./${f}`);
       expect(fs.existsSync(path.resolve('public', f)), f).toBe(true);
@@ -68,5 +69,16 @@ describe('الأيقونات', () => {
     expect(m.lang).toBe('ar');
     expect(m.theme_color).toBe(NAVY);
     for (const i of m.icons) expect(fs.existsSync(path.resolve('public', i.src)), i.src).toBe(true);
+  });
+});
+
+describe('وضوح الخط (0.30.0)', () => {
+  it('حجم الخط الأساسي 17px ولا خط أصغر من .82rem (≈14px)', () => {
+    expect(css).toMatch(/html, body \{[^}]*font-size: 17px/);
+    for (const m of css.matchAll(/font(?:-size)?: (?:\d{3} )?(0?\.\d+)rem/g)) expect(Number(m[1]), m[0]).toBeGreaterThanOrEqual(0.82);
+  });
+  it('«مطابق» بلون مختلف عن لون الهوية الأساسي', () => {
+    const ok = css.match(/--ok: (#[0-9A-Fa-f]{6})/)[1];
+    expect(ok.toLowerCase()).not.toBe(BLUE.toLowerCase());
   });
 });

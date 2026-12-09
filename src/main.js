@@ -24,7 +24,7 @@ import { homeSections, pricingView } from './ui/home-view.js';
 import { fetchMe } from './net/billing.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.29.1';
+const APP_VERSION = '0.30.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -90,6 +90,9 @@ function shell(...content) {
         nav('flask', t('navDemo'), () => createDemo(), false),
         nav('map', t('navGuide'), () => openGuide(), false),
         nav('sparkle', t('navAcademic'), () => go('#academic'), ui.view === 'academic'),
+        // 0.30.0: داخل المشروع فقط — أيقونة «ملفات المشروع» تفتح لوحة الملفات المنزلقة
+        ui.view === 'project' && h('button', { class: `rail-btn rail-files ${ui.filesOpen ? 'on' : ''}`, onclick: () => { ui.filesOpen = !ui.filesOpen; route(); }, title: t('navFiles'), 'aria-label': t('navFiles'), 'aria-expanded': ui.filesOpen ? 'true' : 'false' },
+          h('span', { class: 'rail-ico' }, icon('folderPlus', 22), ui.fileCount ? h('span', { class: 'rail-count' }, String(ui.fileCount)) : null), h('span', {}, t('navFiles'))),
         h('div', { class: 'rail-spacer' }),
         nav('credit', t('navPricing'), () => go('#pricing'), ui.view === 'pricing'),
         nav('gear', t('navSettings'), () => go('#settings'), ui.view === 'settings' || ui.view === 'backup'),
@@ -323,20 +326,43 @@ async function viewProject(id, autoRun) {
   const isOld = run && runs[0] && run.id !== runs[0].id;
   const staleList = stale && stale.map((s) => `${t(ROLE_KEY[s.role])} (${t('version')} ${s.version})`).join(getLang() === 'ar' ? '، ' : ', ');
 
+  // 0.30.0: لوحة الملفات منزلقة خلف أيقونة «ملفات المشروع»؛ تُفتح وحدها لمشروع لم يُشغَّل بعد
+  ui.fileCount = Object.values(p.files || {}).reduce((n, l) => n + (l || []).filter((f) => f.version != null).length, 0);
+  if (ui.filesOpen == null) ui.filesOpen = runs.length === 0;
+  const closeFiles = () => { ui.filesOpen = false; route(); };
+  const drawer = ui.filesOpen && h('div', { class: 'files-layer' },
+    h('div', { class: 'files-backdrop', onclick: closeFiles }),
+    h('aside', { class: 'side files-drawer', role: 'dialog', 'aria-label': t('navFiles') },
+      h('div', { class: 'row between files-head' }, h('strong', {}, icon('folderPlus', 18), ' ', t('navFiles')), h('button', { class: 'linkbtn files-x', onclick: closeFiles, 'aria-label': t('close') }, icon('x', 20))),
+      projectPanel(p, runs, run)));
   shell(
     h('div', { class: 'crumbs' }, h('a', { href: '#home' }, t('navHome')), ' / ', h('span', { dir: 'auto' }, p.name)),
     p.synthetic && h('div', { class: 'alert alert-dev' }, t('syntheticBanner')),
-    h('div', { class: 'layout' },
-      h('aside', { class: 'side' }, projectPanel(p, runs, run)),
-      h('section', { class: 'content' },
-        stale && !isOld && h('div', { class: 'alert alert-warn' }, t('staleBanner', { list: staleList })),
-        isOld && h('div', { class: 'alert alert-info' }, t('oldRunBanner', { date: fmtDate(run.createdAt) }), ' ', h('button', { class: 'linkbtn', onclick: () => { ui.runId = null; route(); } }, t('showLatest'))),
-        ui.prepId && (p.prepared || []).find((x) => x.id === ui.prepId) && preparedView(p, p.prepared.find((x) => x.id === ui.prepId), { openRun: (id) => { ui.runId = id; ui.prepId = null; ui.mode = 'results'; route(); } }),
-        !run ? h('div', { class: 'empty' }, t('notRunYet'))
-          : ui.mode === 'plan' ? planView(p, run, runs[0]?.id, { rerender: route, onBack: () => { ui.mode = 'results'; route(); }, onBuild: () => doPrepare(p, run) })
-          : resultsView(p, run),
-      ),
+    runBar(p, run),
+    h('section', { class: 'content full' },
+      stale && !isOld && h('div', { class: 'alert alert-warn' }, t('staleBanner', { list: staleList })),
+      isOld && h('div', { class: 'alert alert-info' }, t('oldRunBanner', { date: fmtDate(run.createdAt) }), ' ', h('button', { class: 'linkbtn', onclick: () => { ui.runId = null; route(); } }, t('showLatest'))),
+      ui.prepId && (p.prepared || []).find((x) => x.id === ui.prepId) && preparedView(p, p.prepared.find((x) => x.id === ui.prepId), { openRun: (id) => { ui.runId = id; ui.prepId = null; ui.mode = 'results'; route(); } }),
+      !run ? h('div', { class: 'empty' }, t('notRunYet'), ' ', h('button', { class: 'linkbtn', onclick: () => { ui.filesOpen = true; route(); } }, t('openFiles')))
+        : ui.mode === 'plan' ? planView(p, run, runs[0]?.id, { rerender: route, onBack: () => { ui.mode = 'results'; route(); }, onBuild: () => doPrepare(p, run) })
+        : resultsView(p, run),
     ),
+    drawer,
+  );
+}
+
+/** سطر ثابت فوق النتائج: المسار الحالي + تشغيل + تغيير المسار (لا يختفي التشغيل بإغلاق لوحة الملفات). */
+function runBar(p, run) {
+  const path = p.path;
+  const name = PATH_OPTIONS.find((o) => o.id === path) ? t(PATH_OPTIONS.find((o) => o.id === path).key) : '—';
+  return h('div', { class: 'runbar' },
+    h('div', { class: 'runbar-path' }, h('span', { class: 'muted' }, `${t('path')}: `), h('strong', {}, name)),
+    h('div', { class: 'row gap wrap' },
+      h('button', { class: 'btn btn-primary btn-sm', onclick: () => {
+        if (path === 'prepare') { if (!run) { toast(P('needRun'), 'err'); return; } ui.mode = 'plan'; ui.prepId = null; route(); return; }
+        ui.mode = 'results'; doRun(p, path);
+      } }, icon('play', 16), t('runCheck')),
+      h('button', { class: 'btn btn-sm', onclick: () => { ui.filesOpen = true; route(); } }, icon('folderPlus', 16), t('changePath'))),
   );
 }
 
@@ -347,6 +373,7 @@ async function doRun(p, path) {
   try {
     const run = path === 'compare' ? await svc.runCompareProject(p.id) : path === 'replyplan' ? await svc.runReplyPlanProject(p.id) : await svc.runProject(p.id, path);
     ui.runId = run.id;
+    ui.filesOpen = false;
     toast(t('runDone'), 'ok');
   } catch (e) { toast(getLang() === 'ar' && e.messageAr ? e.messageAr : e.message, 'err'); }
   ui.busy = false;
@@ -436,7 +463,7 @@ function projectPanel(p, runs, run) {
     h('div', { class: 'card' },
       h('strong', {}, t('path')),
       h('div', { class: 'paths compact' }, PATH_OPTIONS.map((o) => h('label', { class: `path ${o.enabled ? '' : 'disabled'}` },
-        h('input', { type: 'radio', name: 'ppath', value: o.id, disabled: !o.enabled, checked: o.id === path, onchange: () => { path = o.id; } }),
+        h('input', { type: 'radio', name: 'ppath', value: o.id, disabled: !o.enabled, checked: o.id === path, onchange: async () => { path = o.id; const fresh = await svc.getProject(p.id); fresh.path = o.id; await svc.updateProject(fresh); } }),
         h('span', {}, t(o.key)), !o.enabled && h('span', { class: 'soon' }, t('phaseN', { n: o.phase }))))),
       h('button', { class: 'btn btn-primary block', onclick: () => {
         if (path === 'prepare') { if (!run) { toast(P('needRun'), 'err'); return; } ui.mode = 'plan'; ui.prepId = null; route(); return; }
@@ -708,7 +735,7 @@ async function render() {
     else if (name === 'admin') { ui.view = 'settings'; shell(adminView()); }
     else if (name.startsWith('p-')) {
       const id = name.slice(2);
-      if (ui.lastProject !== id) { ui.lastProject = id; ui.runId = null; ui.open = null; ui.mode = 'results'; ui.prepId = null; ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }; }
+      if (ui.lastProject !== id) { ui.lastProject = id; ui.filesOpen = null; ui.runId = null; ui.open = null; ui.mode = 'results'; ui.prepId = null; ui.filters = { path: 'all', status: 'all', priority: 'all', follow: 'all', method: 'all' }; }
       const auto = ui.autoRun; ui.autoRun = false;
       await viewProject(id, auto);
     } else await viewHome();
@@ -725,5 +752,6 @@ if (accountsEnabled()) {
 }
 
 installSlotConfirm();
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.filesOpen && ui.view === 'project') { ui.filesOpen = false; route(); } });
 ui.keepScroll = false;
 route().then(() => { if (lsGet(GUIDE_KEY) == null) openGuide(); });

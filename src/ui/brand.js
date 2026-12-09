@@ -18,13 +18,13 @@ const CHECK = 'M64 72L73 81L90 62';
 
 /**
  * @param {{variant?: 'light'|'dark', title?: string}} o
- * variant light: على الخلفيات الفاتحة (أزرق + صح كهرماني) — النسخة الأساسية.
- * variant dark: على الخلفيات الكحلي (أبيض + فقاعة كهرمانية).
+ * variant light: على الخلفيات الفاتحة (أخضر + صح ليموني) — النسخة الأساسية (0.30.0، عائلة «اعرف أون»).
+ * variant dark: على الخلفيات الخضراء الغامقة (أبيض + فقاعة ليمونية + صح أخضر غامق).
  */
 export function brandMark({ variant = 'light', title = 'Nabil AI' } = {}) {
   const c = variant === 'dark'
-    ? { stroke: '#FFFFFF', fill: '#E8A33D', check: '#0F2E44' }
-    : { stroke: '#1F5F8B', fill: '#1F5F8B', check: '#E8A33D' };
+    ? { stroke: '#FFFFFF', fill: '#D4EC7A', check: '#17392B' }
+    : { stroke: '#22573F', fill: '#22573F', check: '#D4EC7A' };
   const svg = el('svg', { viewBox: '10 12 102 100', role: 'img', 'aria-label': title, focusable: 'false' });
   svg.appendChild(el('path', { d: BUBBLE_OUT, fill: 'none', stroke: c.stroke, 'stroke-width': '7', 'stroke-linejoin': 'round' }));
   svg.appendChild(el('path', { d: LINES, stroke: c.stroke, 'stroke-width': '6', 'stroke-linecap': 'round' }));

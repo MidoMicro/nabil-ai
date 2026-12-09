@@ -10,7 +10,7 @@ const T = {
     footer: 'الفحوص البرمجية تتم على جهازك، والملفات تُحفظ في هذا المتصفح فقط. فحوص الذكاء الاصطناعي لا تعمل إلا بضغطة منك وبعد موافقتك.',
     langSwitch: 'English', langSwitchShort: 'EN', langSwitchTitle: 'Switch to English',
     // الشريط
-    navHome: 'مشاريعي', navNew: 'مشروع جديد', navDemo: 'تجربة', navGuide: 'خطوات العمل', navBackup: 'نسخ احتياطي', navAcademic: 'الصياغة الأكاديمية', navPricing: 'الأسعار', navPrivacy: 'الخصوصية', navTerms: 'الشروط والاسترداد', navSupport: 'تواصل معنا', navSettings: 'الإعدادات',
+    navHome: 'مشاريعي', navNew: 'مشروع جديد', navDemo: 'تجربة', navGuide: 'خطوات العمل', navBackup: 'نسخ احتياطي', navAcademic: 'الصياغة الأكاديمية', navPricing: 'الأسعار', navFiles: 'ملفات المشروع', openFiles: 'افتح ملفات المشروع', changePath: 'الملفات والمسار', close: 'إغلاق', navPrivacy: 'الخصوصية', navTerms: 'الشروط والاسترداد', navSupport: 'تواصل معنا', navSettings: 'الإعدادات',
     // الرئيسية
     heroTitle: 'راجع مخطوطتك وطابقها مع شروط المجلة قبل التقديم',
     heroText: 'ارفع المخطوطة (DOCX) ودليل المؤلفين للمجلة، وستحصل على ملاحظات مسندة بموضعها في الملف، مع ما تعذر التحقق منه بوضوح.',
@@ -80,7 +80,7 @@ const T = {
     safeTitle: 'Files are never sent to a server. Reading and checking happen inside this browser.',
     footer: 'Programmatic checks run on your device; files stay in this browser. AI checks run only when you click, after your consent.',
     langSwitch: 'العربية', langSwitchShort: 'ع', langSwitchTitle: 'التبديل إلى العربية',
-    navHome: 'Projects', navNew: 'New project', navDemo: 'Try it', navGuide: 'How it works', navBackup: 'Backup', navAcademic: 'Academic Style', navPricing: 'Pricing', navPrivacy: 'Privacy', navTerms: 'Terms & refunds', navSupport: 'Contact us', navSettings: 'Settings',
+    navHome: 'Projects', navNew: 'New project', navDemo: 'Try it', navGuide: 'How it works', navBackup: 'Backup', navAcademic: 'Academic Style', navPricing: 'Pricing', navFiles: 'Project files', openFiles: 'Open project files', changePath: 'Files & path', close: 'Close', navPrivacy: 'Privacy', navTerms: 'Terms & refunds', navSupport: 'Contact us', navSettings: 'Settings',
     heroTitle: 'Check your manuscript against the journal’s requirements before you submit',
     heroText: 'Upload your manuscript (DOCX) and the journal’s author guidelines to get findings tied to their exact location in the file, with anything that could not be verified stated clearly.',
     newProject: 'New project', tryDemo: 'Try with synthetic files', howItWorks: 'How it works',
