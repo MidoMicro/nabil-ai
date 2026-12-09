@@ -34,7 +34,7 @@ const T = {
     path: 'المسار', soonPhase: 'قريبًا — المرحلة {n}', phaseN: 'المرحلة {n}',
     createRun: 'إنشاء المشروع وتشغيل الفحص', cancel: 'إلغاء',
     errNoManuscript: 'ارفع المخطوطة بصيغة DOCX.', errNoGuidelines: 'مسار مطابقة شروط المجلة يحتاج دليل المؤلفين (PDF أو DOCX).',
-    pathReview: 'مراجعة المخطوطة', pathJournal: 'مطابقة شروط المجلة', pathBoth: 'تشغيل المراجعتين معًا', pathPrepare: 'تجهيز المخطوطة بعد اعتماد التعديلات', pathCompare: 'مقارنة النسخ ومطابقة الرد على المحكّمين', pathPackage: 'فحص حزمة التقديم',
+    pathReview: 'مراجعة المخطوطة', pathJournal: 'مطابقة شروط المجلة', pathBoth: 'تشغيل المراجعتين معًا', pathPrepare: 'تجهيز المخطوطة بعد اعتماد التعديلات', pathReplyPlan: 'خطة الرد على المحكّمين (وصلتني تعليقات)', pathCompare: 'مقارنة النسخ ومطابقة الرد على المحكّمين', commentsNeeded: 'ملف تعليقات المحكّمين', chooseComments: 'اختر ملف التعليقات (Word أو PDF)', commentsHint: 'قرار المحرر وتعليقات المحكّمين كما وصلتك', errNoComments: 'ارفع ملف تعليقات المحكّمين لهذا المسار.', pathPackage: 'فحص حزمة التقديم',
     // المشروع
     notFound: 'المشروع غير موجود في هذا المتصفح.', syntheticBanner: 'معاينة الاختبار — هذا المشروع مبني على ملفات اصطناعية لا تمثل بيانات حقيقية.',
     staleBanner: 'رُفع إصدار جديد من: {list}. النتائج المعروضة تخص الإصدارات السابقة؛ أعد تشغيل الفحص.',
@@ -101,7 +101,7 @@ const T = {
     path: 'Path', soonPhase: 'Coming — Phase {n}', phaseN: 'Phase {n}',
     createRun: 'Create project and run checks', cancel: 'Cancel',
     errNoManuscript: 'Upload the manuscript as DOCX.', errNoGuidelines: 'Journal compliance needs the author guidelines (PDF or DOCX).',
-    pathReview: 'Manuscript review', pathJournal: 'Journal compliance', pathBoth: 'Run both reviews', pathPrepare: 'Prepare manuscript after approving edits', pathCompare: 'Compare versions & reviewer response', pathPackage: 'Submission package check',
+    pathReview: 'Manuscript review', pathJournal: 'Journal compliance', pathBoth: 'Run both reviews', pathPrepare: 'Prepare manuscript after approving edits', pathReplyPlan: 'Reviewer reply plan (I received comments)', pathCompare: 'Compare versions & reviewer response', commentsNeeded: 'Reviewer comments file', chooseComments: 'Choose the comments file (Word or PDF)', commentsHint: 'The decision letter and reviewer comments as you received them', errNoComments: 'Upload the reviewer comments file for this path.', pathPackage: 'Submission package check',
     notFound: 'Project not found in this browser.', syntheticBanner: 'Test preview — this project uses synthetic files, not real data.',
     staleBanner: 'A new version was uploaded: {list}. Results shown are for earlier versions; re-run the checks.',
     oldRunBanner: 'Showing an earlier run ({date}) linked to its file versions.', showLatest: 'Show latest run',

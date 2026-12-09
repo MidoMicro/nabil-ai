@@ -558,3 +558,52 @@ html[lang="en"] .hero3 h1 { letter-spacing: -.03em; }
 .prov-pill { display: inline-flex; align-items: center; gap: .2rem; padding: .3rem .8rem; border-radius: 99px; border: 1px solid var(--line); background: #fff; font-size: .88rem; color: var(--muted); }
 .prov-pill.on { border-color: #bfe3cc; background: var(--ok-bg); color: var(--ok); font-weight: 600; }
 .cmp-box select { max-width: 320px; }
+
+/* 0.29.0 خطة الرد على المحكّمين */
+.rp .rp-rows { display: grid; gap: .7rem; margin: .6rem 0 1rem; }
+.rp-row { border-inline-start: 4px solid var(--line); }
+.rp-row.accepted { border-inline-start-color: var(--ok); background: #f8fcf9; }
+.rp-row.rejected { opacity: .62; }
+.rp-row.later { border-inline-start-color: #d9b45a; }
+.rp-row .label { margin-top: .55rem; }
+.rp-row blockquote { margin: .3rem 0; padding: .45rem .65rem; background: #f7f8fa; border-inline-start: 3px solid var(--line); border-radius: 4px; }
+.rp-row blockquote.prop { border-inline-start-color: var(--ok); }
+.rp-req { font-weight: 600; margin: .45rem 0 .2rem; line-height: 1.6; }
+.rp-tr { background: #fafafa; border-radius: 6px; padding: .4rem .6rem; }
+.small.ok { color: var(--ok); }
+.chip.cert-confirmed { background: var(--ok-bg); color: var(--ok); border-color: #bfe3cc; }
+.chip.cert-section, .chip.cert-approximate { background: var(--warn-bg); color: var(--warn); border-color: #f2dca8; }
+.chip.cert-none { background: #f1f2f4; color: #5b6472; }
+.rp-refs { margin-top: .6rem; border-top: 1px dashed var(--line); padding-top: .5rem; }
+.rp-cand { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .6rem; margin: .45rem 0; display: grid; gap: .3rem; }
+.rp-cand.on { border-color: var(--ok); background: #f6fbf8; }
+.chip.sup-supports { background: var(--info-bg); color: var(--info); }
+.chip.sup-partial, .chip.sup-unclear { background: var(--warn-bg); color: var(--warn); }
+.chip.sup-unrelated { background: #f1f2f4; color: #5b6472; }
+.rp-tasks { margin: .3rem 0; padding-inline-start: 1.2rem; display: grid; gap: .35rem; }
+@media (max-width: 700px) { .rp-row { padding: .8rem; } }
+
+/* ===== 0.29.0 — رئيسية أبسط: عنوان + جملة + زر واحد، ثم «إيه اللي عندك دلوقتي؟» ===== */
+.hero-simple .hero3-lead { max-width: 34em; }
+.hero3-demo { color: #cfe0ec; text-decoration: underline; text-underline-offset: 4px; display: inline-flex; align-items: center; gap: .3rem; }
+.hero3-demo:hover { color: #fff; }
+.have-sec { padding-top: clamp(2rem, 4vw, 3rem); }
+.have { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.have-card { display: flex; flex-direction: column; gap: .45rem; padding: 1.15rem 1.15rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.have-card:hover, .have-card:focus-visible { border-color: var(--primary); box-shadow: 0 14px 34px -22px rgba(15,46,68,.45); transform: translateY(-1px); }
+.have-card strong { color: var(--navy); font-size: 1.04rem; }
+.have-card p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.7; flex: 1; }
+.have-ico { width: 2.5rem; height: 2.5rem; border-radius: 10px; display: grid; place-items: center; background: #eaf1f6; color: var(--primary); }
+.have-cta { color: var(--primary); font-weight: 600; font-size: .9rem; display: inline-flex; align-items: center; gap: .3rem; }
+html[dir="rtl"] .have-cta .ico { transform: scaleX(-1); }
+.have-new { border-color: #e8c27a; }
+.have-new .have-ico { background: #fff3dc; color: #9a6400; }
+@media (max-width: 1100px) { .have { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .hero-simple .hero3-stage { display: none; }
+  .hero-simple { padding-bottom: 2.2rem; }
+  .have { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+  .have-card { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .8rem; row-gap: .2rem; padding: .85rem; }
+  .have-card .have-ico { grid-row: span 3; width: 2.2rem; height: 2.2rem; }
+  .ready-row { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+}

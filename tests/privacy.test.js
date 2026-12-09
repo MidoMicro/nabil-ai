@@ -19,6 +19,7 @@ describe('صفحة الخصوصية تطابق الكود', () => {
       if (f.endsWith('privacy-view.js')) continue;
       for (const m of read(f).matchAll(/\/v1\/([a-z-]+)/g)) endpoints.add(m[1]);
       if (/api\.crossref\.org/.test(read(f))) endpoints.add('crossref');
+      if (/eutils\.ncbi\.nlm\.nih\.gov/.test(read(f))) endpoints.add('pubmed');
     }
     // كل مسار من مسارات الخادم الوسيط له سطر في جدول الصفحة، وCrossref له قسم
     const mapped = {
@@ -26,6 +27,8 @@ describe('صفحة الخصوصية تطابق الكود', () => {
       'citation-match': ['تطابق الاستشهاد'],
       'academic-style': ['الصياغة الأكاديمية'],
       'reply-drafts': ['مسودات الردود'],
+      'reply-plan': ['خطة الرد على المحكّمين', 'لا المخطوطة كاملة ولا قائمة المراجع'],
+      pubmed: ['eutils.ncbi.nlm.nih.gov', 'لا الجملة كاملة ولا المخطوطة'],
       'translate-findings': ['ترجمة الملاحظات'],
       crossref: ['Crossref'],
       assistant: ['المساعد (أسئلة عن النتائج)', 'لا المخطوطة كاملة'],
@@ -39,7 +42,7 @@ describe('صفحة الخصوصية تطابق الكود', () => {
       for (const needle of mapped[e]) expect(privacy).toContain(needle);
     }
     // لا مسار شبكي خارج القائمة المعروفة
-    expect([...endpoints].sort()).toEqual(['academic-style', 'assistant', 'citation-match', 'contextual-review', 'crossref', 'reply-drafts', 'translate-findings', 'whoami', 'me', 'slot', 'admin'].sort());
+    expect([...endpoints].sort()).toEqual(['academic-style', 'assistant', 'citation-match', 'contextual-review', 'crossref', 'pubmed', 'reply-drafts', 'reply-plan', 'translate-findings', 'whoami', 'me', 'slot', 'admin'].sort());
   });
 
   it('الدخول عبر Firebase موصوف: ما يصل Google، وما يصل الخادم، وأن الحساب لا يمس الملفات', () => {

@@ -27,6 +27,7 @@ const PATHS = {
   package: 'M12 3 3.5 7.5v9L12 21l8.5-4.5v-9zM3.5 7.5 12 12l8.5-4.5M12 12v9',
   pen: 'M15.5 4.5l4 4L8 20H4v-4zM13.5 6.5l4 4',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  book: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
 };
 
 export function icon(name, size = 22) {

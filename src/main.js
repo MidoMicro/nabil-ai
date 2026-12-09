@@ -17,13 +17,14 @@ import { citationMatchCard } from './ui/citation-match-view.js';
 import { numbersCard } from './ui/numbers-view.js';
 import { referenceCheckCard } from './ui/reference-check-view.js';
 import { compareView } from './ui/compare-view.js';
+import { replyPlanView } from './ui/reply-plan-view.js';
 import { assistantCard } from './ui/assistant-view.js';
 import { accountsEnabled } from './net/firebase-config.js';
 import { homeSections } from './ui/home-view.js';
 import { fetchMe } from './net/billing.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.28.1';
+const APP_VERSION = '0.29.0';
 const GUIDE_KEY = 'nabil-guide-seen';
 const app = document.getElementById('app');
 applyDir();
@@ -33,6 +34,7 @@ const PATH_OPTIONS = [
   { id: 'journal', key: 'pathJournal', enabled: true },
   { id: 'both', key: 'pathBoth', enabled: true },
   { id: 'prepare', key: 'pathPrepare', enabled: true },
+  { id: 'replyplan', key: 'pathReplyPlan', enabled: true },
   { id: 'compare', key: 'pathCompare', enabled: true },
   { id: 'package', key: 'pathPackage', enabled: true },
 ];
@@ -223,7 +225,8 @@ async function createDemo() {
 // ================= مشروع جديد =================
 function viewNew() {
   ui.view = 'new';
-  const state = { path: 'both', manuscript: null, guidelines: null, template: null };
+  const hashPath = (location.hash.match(/[?&]path=(\w+)/) || [])[1];
+  const state = { path: PATH_OPTIONS.some((o) => o.id === hashPath) ? hashPath : 'both', manuscript: null, guidelines: null, template: null, comments: null };
   const err = h('div', { class: 'alert alert-err', hidden: true });
   const guideBox = h('div', {});
   const form = h('form', { class: 'card form', onsubmit: async (e) => {
@@ -233,10 +236,12 @@ function viewNew() {
     try {
       if (!state.manuscript) throw new Error(t('errNoManuscript'));
       if ((state.path === 'journal' || state.path === 'both') && !state.guidelines) throw new Error(t('errNoGuidelines'));
+      if (state.path === 'replyplan' && !state.comments) throw new Error(t('errNoComments'));
       const p = await svc.createProject({ name: fd.get('name') || state.manuscript.name, journal: fd.get('journal'), articleType: fd.get('articleType'), reportLang: fd.get('reportLang'), path: state.path });
       await svc.addFile(p.id, 'manuscript', state.manuscript);
       if (state.guidelines) await svc.addFile(p.id, 'guidelines', state.guidelines);
       if (state.template) await svc.addFile(p.id, 'template', state.template);
+      if (state.comments && state.path === 'replyplan') await svc.addFile(p.id, 'comments', state.comments);
       ui.autoRun = true;
       go(`#p-${p.id}`);
     } catch (ex) { err.textContent = getLang() === 'ar' && ex.messageAr ? ex.messageAr : ex.message; err.hidden = false; }
@@ -261,6 +266,9 @@ function viewNew() {
   const DOC = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   const renderGuide = () => {
     clear(guideBox);
+    if (state.path === 'replyplan') {
+      guideBox.append(h('div', { class: 'field' }, h('div', { class: 'label' }, t('commentsNeeded')), fileInput('comments', `.pdf,application/pdf,${DOC}`, t('chooseComments'), t('commentsHint'))));
+    }
     if (state.path === 'journal' || state.path === 'both') {
       guideBox.append(
         h('div', { class: 'field' }, h('div', { class: 'label' }, t('guidelines')), fileInput('guidelines', `.pdf,application/pdf,${DOC}`, t('chooseGuidelines'), t('guidelinesHint'))),
@@ -327,7 +335,7 @@ async function doRun(p, path) {
   ui.busy = true;
   shell(h('div', { class: 'busy' }, h('div', { class: 'spinner' }), h('div', {}, t('running'))));
   try {
-    const run = path === 'compare' ? await svc.runCompareProject(p.id) : await svc.runProject(p.id, path);
+    const run = path === 'compare' ? await svc.runCompareProject(p.id) : path === 'replyplan' ? await svc.runReplyPlanProject(p.id) : await svc.runProject(p.id, path);
     ui.runId = run.id;
     toast(t('runDone'), 'ok');
   } catch (e) { toast(getLang() === 'ar' && e.messageAr ? e.messageAr : e.message, 'err'); }
@@ -386,6 +394,8 @@ function projectPanel(p, runs, run) {
       ['p4-revised.docx', 'manuscript', ar ? 'المرحلة 4: النسخة المعدلة' : 'Phase 4: revised version'],
       ['p4-comments.docx', 'comments', ar ? 'المرحلة 4: تعليقات المحكّمين' : 'Phase 4: reviewer comments'],
       ['p4-response.docx', 'response', ar ? 'المرحلة 4: مسودة خطاب الرد' : 'Phase 4: draft response letter'],
+      ['rp-manuscript.docx', 'manuscript', ar ? 'خطة الرد: مخطوطة' : 'Reply plan: manuscript'],
+      ['rp-comments.docx', 'comments', ar ? 'خطة الرد: تعليقات المحكّمين' : 'Reply plan: reviewer comments'],
       ['p5-manuscript.docx', 'manuscript', ar ? 'المرحلة 5: مخطوطة الحزمة' : 'Phase 5: package manuscript'],
       ['p5-title-page.docx', 'titlePage', ar ? 'المرحلة 5: صفحة عنوان مختلفة' : 'Phase 5: diverging title page'],
       ['p5-cover-letter.docx', 'coverLetter', ar ? 'المرحلة 5: خطاب تغطية' : 'Phase 5: cover letter'],
@@ -453,6 +463,7 @@ function projectPanel(p, runs, run) {
 
 // ================= النتائج =================
 function resultsView(p, run) {
+  if (run.options.path === 'replyplan') return [replyPlanView(p, run, route), checksView(run)];
   const fu = (f) => p.followUps[f.key]?.status || f.followUp;
   const F = ui.filters;
   const list = run.findings.filter((f) => (F.path === 'all' || f.path === F.path) && (F.status === 'all' || f.status === F.status)
@@ -674,7 +685,7 @@ window.addEventListener('hashchange', (e) => { try { const prev = new URL(e.oldU
 
 async function render() {
   // مسارات بسيطة متوافقة مع معاينة Claude: #home ، #new ، #backup ، #p-<id>
-  const name = (location.hash || '#home').slice(1);
+  const name = (location.hash || '#home').slice(1).split('?')[0];
   try {
     if (name === 'new') viewNew();
     else if (name === 'backup') viewBackup();

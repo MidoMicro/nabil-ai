@@ -13,7 +13,17 @@ import { accountsEnabled } from '../net/firebase-config.js';
 const S = {
   ar: {
     title: 'المحكّم سيقرأ كل رقم. اقرأه أنت أولًا.',
-    lead: 'مراجعة ما قبل التقديم: يقارن Nabil AI الأرقام بين الملخص والجداول، ويطابق الاستشهادات بالمراجع، ويفحص المخطوطة مقابل دليل مجلتك. كل ملاحظة بموضعها ونصها الحرفي، وما لم يُتحقق منه يُقال صراحةً.',
+    lead: 'ارفع مخطوطتك، واعرف قبل التقديم ما الذي ينقص — كل ملاحظة بموضعها ونصها الحرفي من ملفك.',
+    upload: 'ارفع مخطوطتك',
+    haveTitle: 'إيه اللي عندك دلوقتي؟', haveLead: 'اختر حالتك، ونبدأ من الخطوة المناسبة لها.',
+    have: [
+      ['report', 'مخطوطة قبل التقديم', 'مراجعة الأرقام والاستشهادات والصياغة، ومطابقة شروط مجلتك.', 'both', 'ابدأ المراجعة'],
+      ['reply', 'وصلتني تعليقات المحكّمين', 'لكل تعليق: مكانه في مخطوطتك، والمطلوب، والتعديل والرد المقترحان، وما يحتاجك أنت.', 'replyplan', 'ابدأ خطة الرد'],
+      ['checklist', 'عايز أطابق شروط المجلة', 'من دليل المؤلفين الذي ترفعه، ثم تجهيز نسخة Word بالتعديلات التي توافق عليها.', 'journal', 'طابق الشروط'],
+      ['package', 'جاهز أقدّم', 'الملفات المطلوبة، وتطابق العنوان والمؤلفين، وما يكشف الهوية في نسخة التحكيم.', 'package', 'افحص الحزمة'],
+    ],
+    exampleTitle: 'شكل الملاحظة: حقيقة من ملفك، لا تقدير',
+    exampleLead: 'كل بند بحالته وسببه وموضعه. لا نسبة مئوية مخترعة، ولا «جاهز 100%».',
     readyTitle: 'قبل أن تضغط «تقديم»: اعرف ما اكتمل وما ينقص',
     readyLead: 'كل بند يظهر بحالته وسببه وموضعه. لا نسبة مئوية مخترعة، ولا «جاهز 100%».',
     readyFile: 'المخطوطة النموذجية · بحث أصلي', readyMeta: 'النسخة 1 · دليل المؤلفين التجريبي',
@@ -43,9 +53,9 @@ const S = {
     ],
     howTitle: 'كيف يعمل',
     how: [
-      ['ارفع المخطوطة ودليل المجلة', 'ملف Word للمخطوطة، وPDF أو Word لدليل المؤلفين.'],
-      ['اقرأ الفحوص البرمجية مجانًا', 'الإحالات، والترقيم، والكلمات المفتاحية، وشروط الدليل. بلا حساب وبلا رصيد.'],
-      ['شغّل فحوص الذكاء الاصطناعي', 'برصيد مخطوطة واحدة للمشروع، بعد تأكيدك. كل ملاحظة تمر بتحقق من موضعها ونصها قبل أن تراها.'],
+      ['ارفع', 'المخطوطة (Word)، ومعها دليل المجلة أو تعليقات المحكّمين حسب حالتك.'],
+      ['افحص', 'الفحوص البرمجية مجانية بلا حساب. فحوص الذكاء برصيد مخطوطة، بعد تأكيدك.'],
+      ['استلم', 'ملاحظات بأدلتها من ملفك، وتقرير Word، ونسخة معدّلة بما توافق عليه فقط.'],
     ],
     priceTitle: 'رصيد المخطوطات',
     priceLead: 'تدفع مرة لكل مخطوطة، ولا اشتراك. الفحوص البرمجية مجانية دائمًا.',
@@ -64,7 +74,17 @@ const S = {
   },
   en: {
     title: 'The reviewer will read every number. Read it first.',
-    lead: 'A pre-submission review: Nabil AI compares numbers between the abstract and the tables, matches citations to the references, and checks the manuscript against your journal’s guidelines. Every finding comes with its location and exact text, and anything unverified is stated plainly.',
+    lead: 'Upload your manuscript and see what is missing before you submit — every finding with its location and exact text from your file.',
+    upload: 'Upload your manuscript',
+    haveTitle: 'What do you have right now?', haveLead: 'Pick your situation and we start from the right step.',
+    have: [
+      ['report', 'A manuscript before submission', 'Numbers, citations and wording reviewed, and checked against your journal’s guidelines.', 'both', 'Start the review'],
+      ['reply', 'I received reviewer comments', 'For each comment: where it is in your manuscript, what is asked, a suggested edit and reply, and what needs you.', 'replyplan', 'Start a reply plan'],
+      ['checklist', 'I need to meet journal requirements', 'From the author guidelines you upload, then a Word copy with the edits you approve.', 'journal', 'Check requirements'],
+      ['package', 'Ready to submit', 'Required files, matching title and authors, and anything identifying in the review copy.', 'package', 'Check the package'],
+    ],
+    exampleTitle: 'What a finding looks like: a fact from your file, not a guess',
+    exampleLead: 'Each item shows its status, its reason and its location. No invented percentages, no “100% ready”.',
     readyTitle: 'Before you click “Submit”: know what is done and what is missing',
     readyLead: 'Each item shows its status, its reason and its location. No invented percentages, no “100% ready”.',
     readyFile: 'Sample manuscript · Original research', readyMeta: 'Version 1 · Sample author guidelines',
@@ -94,9 +114,9 @@ const S = {
     ],
     howTitle: 'How it works',
     how: [
-      ['Upload the manuscript and the guidelines', 'A Word file for the manuscript; PDF or Word for the author guidelines.'],
-      ['Read the programmatic checks for free', 'Citations, numbering, keywords and guideline requirements. No account, no credit.'],
-      ['Run the AI checks', 'With one manuscript credit per project, after you confirm. Every finding is verified against its location and text before you see it.'],
+      ['Upload', 'The manuscript (Word), plus the journal guidelines or reviewer comments, depending on your situation.'],
+      ['Check', 'Programmatic checks are free without an account. AI checks use a manuscript credit, after you confirm.'],
+      ['Receive', 'Findings with evidence from your file, a Word report, and an edited copy with only what you approve.'],
     ],
     priceTitle: 'Manuscript credits',
     priceLead: 'Pay once per manuscript, no subscription. Programmatic checks are always free.',
@@ -142,16 +162,17 @@ function annotatedPage() {
 }
 
 /** جدول الجاهزية: الحالات الثلاث الحقيقية من المخطوطة النموذجية، والعدّاد محسوب من الصفوف نفسها. */
-function readiness(onDemo) {
+function readiness(onDemo, { compact = false } = {}) {
   const T = L();
+  const rows = compact ? T.readyRows.slice(0, 1) : T.readyRows;
   return h('section', { class: 'home-sec ready-sec' },
-    h('div', { class: 'sec-head' }, h('h2', {}, T.readyTitle), h('p', { class: 'muted' }, T.readyLead)),
+    h('div', { class: 'sec-head' }, h('h2', {}, compact ? T.exampleTitle : T.readyTitle), h('p', { class: 'muted' }, compact ? T.exampleLead : T.readyLead)),
     h('div', { class: 'ready' },
       h('div', { class: 'ready-head' },
         h('div', {}, h('strong', {}, T.readyFile), h('div', { class: 'muted small' }, T.readyMeta)),
-        h('span', { class: 'chip st-needs_edit' }, `${T.readyStatus}: ${T.readyRows.length}`),
+        h('span', { class: 'chip st-needs_edit' }, `${T.readyStatus}: ${rows.length}`),
       ),
-      ...T.readyRows.map(([title, why, where]) => h('div', { class: 'ready-row' },
+      ...rows.map(([title, why, where]) => h('div', { class: 'ready-row' },
         h('span', { class: 'chip st-needs_edit' }, T.readyStatus),
         h('div', {}, h('strong', {}, title), h('div', { class: 'muted small' }, why)),
         h('span', { class: 'ready-loc', dir: 'ltr' }, where),
@@ -196,17 +217,25 @@ function pricing() {
 export function homeSections({ projectsSection, onDemo, persistentWarning }) {
   const T = L();
   const hasProjects = !!projectsSection?.dataset?.count && projectsSection.dataset.count !== '0';
-  const hero = h('section', { class: 'hero3' },
+  const hero = h('section', { class: 'hero3 hero-simple' },
     h('div', { class: 'hero3-text' },
       h('h1', {}, T.title),
       h('p', { class: 'hero3-lead' }, T.lead),
       h('div', { class: 'row gap wrap hero3-cta' },
-        h('a', { class: 'btn btn-amber btn-lg', href: '#new' }, icon('plus', 18), T.start),
-        h('button', { class: 'btn btn-ghost-dark btn-lg', type: 'button', onclick: onDemo }, icon('flask', 18), T.demo),
+        h('a', { class: 'btn btn-amber btn-lg', href: '#new' }, icon('upload', 18), T.upload),
+        h('button', { class: 'linkbtn hero3-demo', type: 'button', onclick: onDemo }, icon('flask', 16), ' ', T.demo),
       ),
       h('p', { class: 'hero3-privacy small' }, icon('shield', 15), h('span', {}, T.privacy, ' ', h('a', { href: '#privacy' }, T.privacyLink))),
     ),
     h('div', { class: 'hero3-stage' }, annotatedPage()),
+  );
+  // «إيه اللي عندك دلوقتي؟» (0.29.0): يدخل الزائر من حالته لا من قائمة المزايا
+  const have = h('section', { class: 'home-sec have-sec' },
+    h('div', { class: 'sec-head' }, h('h2', {}, T.haveTitle), h('p', { class: 'muted' }, T.haveLead)),
+    h('div', { class: 'have' }, ...T.have.map(([ico, title, sub, path, cta]) => h('a', { class: `have-card ${path === 'replyplan' ? 'have-new' : ''}`, href: `#new?path=${path}` },
+      h('span', { class: 'have-ico' }, icon(ico, 22)),
+      h('strong', {}, title), h('p', {}, sub),
+      h('span', { class: 'have-cta' }, cta, ' ', icon('arrow', 14))))),
   );
   const checks = h('section', { class: 'home-sec' },
     h('div', { class: 'sec-head' }, h('h2', {}, T.checksTitle)),
@@ -227,7 +256,8 @@ export function homeSections({ projectsSection, onDemo, persistentWarning }) {
       ),
     ),
   );
+  void checks; // قائمة الفحوص الست حلّت محلها بطاقات «إيه اللي عندك دلوقتي؟» (0.29.0)
   return hasProjects
-    ? [persistentWarning, projectsSection, pricing(), trust]
-    : [persistentWarning, hero, readiness(onDemo), checks, how, pricing(), trust, projectsSection];
+    ? [persistentWarning, have, projectsSection, pricing(), trust]
+    : [persistentWarning, hero, have, how, readiness(onDemo, { compact: true }), pricing(), trust, projectsSection];
 }

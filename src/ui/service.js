@@ -17,6 +17,11 @@ import { runReferenceCheck, CROSSREF_SOURCE } from '../net/crossref.js';
 import { verifyAll } from '../engine/verify.js';
 import { runCompare, COMPARE_VERSION } from '../engine/compare.js';
 import { runReplyDrafts } from '../ai/replies.js';
+import { buildReplyPlan, REPLY_PLAN_VERSION } from '../engine/reply-plan.js';
+import { runPlanDrafts, buildPlanItems, batchItems, verifySupport, MAX_REF_ROWS, MAX_CANDIDATES } from '../ai/reply-plan.js';
+import { searchReferences } from '../net/ref-search.js';
+import { editsFromPlan } from '../editor/reply-plan-edits.js';
+import { normalizeSpace } from '../core/text.js';
 import { runAssistant, ASSISTANT_CAP } from '../ai/assistant.js';
 import { readAny } from '../engine/run.js';
 import { ENGINE_VERSION, RULES_VERSION } from '../engine/model.js';
@@ -132,8 +137,8 @@ export async function setFollowUp(projectId, key, patch) {
 export function staleness(p, run) {
   if (!run) return null;
   const out = [];
-  if (run.options.path === 'compare') {
-    for (const role of ['manuscript', 'comments', 'response']) {
+  if (run.options.path === 'compare' || run.options.path === 'replyplan') {
+    for (const role of run.options.path === 'replyplan' ? ['manuscript', 'comments'] : ['manuscript', 'comments', 'response']) {
       const f = activeFile(p, role);
       if (f && run.fileVersions[role] !== f.version) out.push({ role, version: f.version });
     }
@@ -719,4 +724,175 @@ async function _askAssistant(projectId, runId, {question, provider, lang = null,
   const local = { ...run, assistant: { turns: [...turns, { role: 'user', at, text: String(question).trim() }, answer] } };
   await persistSection(runId, local, { isOwn: () => false, checkId: 'assistant', key: 'assistant' });
   return answer;
+}
+
+
+// ===================== 0.29.0: خطة الرد على المحكّمين (قبل التعديل) =====================
+async function planMaps(p, run) {
+  const eM = p.files.manuscript.find((f) => f.version === run.fileVersions.manuscript);
+  const eC = p.files.comments.find((f) => f.version === run.fileVersions.comments);
+  const [dM, dC] = await Promise.all([db.get('files', eM.fileId), db.get('files', eC.fileId)]);
+  const pdfjs = eC.kind === 'pdf' ? await getPdfjs() : null;
+  const pdfOptions = typeof location !== 'undefined' ? { standardFontDataUrl: new URL('pdfjs/standard_fonts/', location.href).href } : {};
+  const M = await readDocx(dM.data, { fileName: eM.name, version: eM.version });
+  const C = await readAny(dC.data, { fileName: eC.name, version: eC.version, ...pdfOptions }, pdfjs);
+  return { M, C, eM, eC, dM, dC };
+}
+
+/** الجزء البرمجي المجاني: قراءة التعليقات وتقسيمها وتحديد المكان والتصنيف والتعارض. لا يرسل شيئًا. */
+export async function runReplyPlanProject(projectId) {
+  const p = await getProject(projectId);
+  const eM = activeFile(p, 'manuscript');
+  const eC = activeFile(p, 'comments');
+  if (!eM) throw Object.assign(new Error('Upload the manuscript'), { messageAr: 'ارفع المخطوطة أولًا.' });
+  if (!eC) throw Object.assign(new Error('Upload the reviewer comments'), { messageAr: 'ارفع ملف تعليقات المحكّمين (Word أو PDF) من لوحة الملفات، ثم شغّل «خطة الرد».' });
+  const run0 = { fileVersions: { manuscript: eM.version, comments: eC.version } };
+  const { M, C, dM, dC } = await planMaps(p, run0);
+  const plan = buildReplyPlan({ M, C });
+  const { idx, ...keep } = plan; void idx;
+  const author = plan.rows.filter((r) => r.who === 'author').length;
+  const byCert = (k) => plan.rows.filter((r) => r.certainty === k).length;
+  const run = {
+    id: uid('run'), projectId, engineVersion: ENGINE_VERSION, rulesVersion: RULES_VERSION, replyPlanVersion: REPLY_PLAN_VERSION, model: null,
+    createdAt: new Date().toISOString(), options: { path: 'replyplan', articleType: p.articleType, reportLang: p.reportLang },
+    files: [
+      { role: 'manuscript', fileName: eM.name, version: eM.version, sha256: eM.sha256, bytes: dM.data.byteLength },
+      { role: 'comments', fileName: eC.name, version: eC.version, sha256: eC.sha256, bytes: dC.data.byteLength },
+    ],
+    checks: [
+      { id: 'parse_comments', name: { ar: 'قراءة التعليقات وتقسيمها', en: 'Read and split comments' }, status: plan.rows.length ? 'done' : 'failed',
+        scope: { ar: `${plan.comments.length} تعليقًا ← ${plan.rows.length} طلبًا`, en: `${plan.comments.length} comment(s) → ${plan.rows.length} request(s)` },
+        reason: plan.rows.length ? null : { ar: 'لم يُتعرف على أي تعليق. هذا لا يعني عدم وجود تعليقات؛ تأكد أن الملف نصي غير ممسوح.', en: 'No comments recognised. This does not mean there are none; check that the file is text, not scanned.' } },
+      { id: 'locate', name: { ar: 'تحديد المكان في المخطوطة', en: 'Locate in manuscript' }, status: plan.rows.length ? 'done' : 'skipped',
+        scope: { ar: `مؤكد ${byCert('confirmed')} · القسم مؤكد ${byCert('section')} · تقريبي ${byCert('approximate')} · غير محدد ${byCert('none')}`, en: `Confirmed ${byCert('confirmed')} · section ${byCert('section')} · approximate ${byCert('approximate')} · none ${byCert('none')}` } },
+      { id: 'classify', name: { ar: 'التصنيف ومن ينفّذ', en: 'Type and who acts' }, status: plan.rows.length ? 'done' : 'skipped',
+        scope: { ar: `مطلوب من المؤلف مبدئيًا: ${author} · تعارض بين المحكّمين: ${plan.conflicts.length}`, en: `Initially needed from author: ${author} · reviewer conflicts: ${plan.conflicts.length}` } },
+    ],
+    findings: [], unverified: [], requirements: [], guidelineScope: null, coverage: { manuscript: plan.coverage, guidelines: [] }, info: {}, notes: [], contexts: {},
+    replyPlan: { ...keep, drafts: {}, draftsMeta: null, refs: {}, decisions: {} },
+    fileVersions: { manuscript: eM.version, comments: eC.version, response: null, guidelines: null, template: null },
+  };
+  await db.put('runs', run);
+  const fresh = await getProject(projectId);
+  fresh.runIds.push(run.id);
+  fresh.path = 'replyplan';
+  await updateProject(fresh);
+  return run;
+}
+
+/** ما سيُرسل للذكاء قبل الإرسال (لا يرسل شيئًا). */
+export async function replyPlanPreview(projectId, runId) {
+  const p = await getProject(projectId); const run = await db.get('runs', runId);
+  const { M } = await planMaps(p, run);
+  const items = buildPlanItems(run.replyPlan, M, { replyLanguage: run.replyPlan.language });
+  const chars = items.reduce((n, x) => n + JSON.stringify(x).length, 0);
+  return { items: items.length, paragraphs: items.reduce((n, x) => n + x.context.length, 0), chars, batches: batchItems(items).length };
+}
+
+export function draftReplyPlanFor(projectId, runId, opts) {
+  return withAiContext(projectId, runId, () => _draftReplyPlanFor(projectId, runId, opts));
+}
+async function _draftReplyPlanFor(projectId, runId, { provider, lang, demo, onProgress }) {
+  const p = await getProject(projectId); const run = await db.get('runs', runId);
+  const { M } = await planMaps(p, run);
+  const r = await runPlanDrafts({ plan: run.replyPlan, M, provider, lang, onProgress });
+  const fresh = await db.get('runs', runId);
+  fresh.replyPlan.drafts = r.drafts;
+  fresh.replyPlan.decisions = {};
+  fresh.replyPlan.refs = {};
+  fresh.replyPlan.draftsMeta = { at: new Date().toISOString(), demo: !!demo, model: r.model, promptVersion: r.promptVersion, replyLanguage: r.replyLanguage, batches: r.batches, accepted: Object.values(r.drafts).filter((d) => d.ok).length, rejected: Object.values(r.drafts).filter((d) => !d.ok).length };
+  if (!demo) fresh.model = r.model;
+  await db.put('runs', fresh);
+  return fresh;
+}
+
+/** قرار المؤلف لكل طلب: accepted | rejected | later. */
+export async function setReplyPlanDecision(runId, id, decision) {
+  const run = await db.get('runs', runId);
+  if (run?.replyPlan?.drafts?.[id]?.ok) { run.replyPlan.decisions = { ...(run.replyPlan.decisions || {}), [id]: decision }; await db.put('runs', run); }
+  return run;
+}
+
+/** الطلبات التي تحتاج مرجعًا (حسب مسودات الذكاء المقبولة برمجيًا). */
+export function refRows(run) {
+  const d = run.replyPlan?.drafts || {};
+  return run.replyPlan.rows.filter((r) => d[r.id]?.ok && d[r.id].citationNeed).slice(0, MAX_REF_ROWS);
+}
+
+/** البحث في PubMed وCrossref (بكلمات الجملة فقط) ثم تقييم مبدئي للدعم. ضمن التشغيل نفسه. */
+export function findReferencesFor(projectId, runId, opts) {
+  return withAiContext(projectId, runId, () => _findReferencesFor(projectId, runId, opts));
+}
+async function _findReferencesFor(projectId, runId, { provider, lang, fetchImpl = fetch, onProgress = null }) {
+  const run = await db.get('runs', runId);
+  const rows = refRows(run);
+  const found = {};
+  for (let i = 0; i < rows.length; i++) {
+    if (onProgress) onProgress({ done: i, total: rows.length });
+    const cn = run.replyPlan.drafts[rows[i].id].citationNeed;
+    found[rows[i].id] = await searchReferences(cn.query, { fetchImpl, max: MAX_CANDIDATES });
+  }
+  const items = rows.filter((r) => found[r.id].candidates.length).map((r) => ({
+    key: r.id, claim: run.replyPlan.drafts[r.id].citationNeed.sentence,
+    candidates: found[r.id].candidates.map((c) => ({ cid: c.cid, title: c.title, abstract: c.abstract })),
+  }));
+  let support = {}; let meta = { model: null, promptVersion: null, error: null };
+  if (items.length) {
+    try { const out = await provider({ items, lang }); support = verifySupport(items, out); meta = { model: out.model || null, promptVersion: out.promptVersion || null, error: null }; }
+    catch (e) { if (['slot_declined', 'no_credits', 'slot_required', 'slot_expired', 'slot_runs_exhausted', 'slot_calls_exhausted'].includes(e.code)) throw e; meta.error = e.code || 'error'; }
+  }
+  const fresh = await db.get('runs', runId);
+  for (const r of rows) {
+    const prev = fresh.replyPlan.refs?.[r.id];
+    fresh.replyPlan.refs[r.id] = { ...found[r.id], support: support[r.id] || Object.fromEntries(found[r.id].candidates.map((c) => [c.cid, { verdict: 'unclear', why: null, quote: null, judged: false }])), chosen: prev?.chosen && found[r.id].candidates.some((c) => c.cid === prev.chosen) ? prev.chosen : null };
+  }
+  fresh.replyPlan.refsMeta = { at: new Date().toISOString(), rows: rows.length, ...meta };
+  await db.put('runs', fresh);
+  return fresh;
+}
+
+/** المؤلف يعتمد مرجعًا واحدًا لكل جملة (أو يلغي الاعتماد بـ null). */
+export async function chooseReference(runId, rowId, cid) {
+  const run = await db.get('runs', runId);
+  const r = run?.replyPlan?.refs?.[rowId];
+  if (r && (cid === null || r.candidates.some((c) => c.cid === cid))) { r.chosen = cid; await db.put('runs', run); }
+  return run;
+}
+
+/** يطبّق التعديلات المقبولة على نسخة Word جديدة، ثم يتحقق أن كل نص مقترح موجود فعلًا في النسخة الجديدة. */
+export async function prepareFromReplyPlan(projectId, runId, lang) {
+  const p = await getProject(projectId);
+  const run = await db.get('runs', runId);
+  if (run.options.path !== 'replyplan') throw Object.assign(new Error('reply plan run required'), { messageAr: 'هذا الإجراء يخص «خطة الرد».' });
+  const { items, decisions, counts } = editsFromPlan(run, lang);
+  if (!items.length) throw Object.assign(new Error('nothing accepted'), { messageAr: 'لا يوجد اقتراح مقبول بعد. اقبل الاقتراحات التي تريد تطبيقها أولًا.' });
+  const mEntry = p.files.manuscript.find((f) => f.version === run.fileVersions.manuscript);
+  const mData = await db.get('files', mEntry.fileId);
+  const map = await readDocx(mData.data.slice(0), { fileName: mEntry.name, version: mEntry.version });
+  const layout = manuscriptLayout(map);
+  const out = await prepareManuscript({ origBuf: mData.data, fileName: mEntry.name, version: mEntry.version, items, decisions, layout, lang });
+  const newVersion = (p.files.manuscript.at(-1)?.version || 0) + 1;
+  const next = await readDocx(out.clean.slice(0), { fileName: mEntry.name, version: newVersion });
+  const nextText = normalizeSpace(Object.values(next.units).map((u) => u.text).join('\n'));
+  const done = {};
+  for (const r of out.rows) {
+    const id = r.key.replace(/^rplan:/, '');
+    const e = run.replyPlan.drafts[id]?.edit;
+    done[id] = !!(r.applied && e && nextText.includes(normalizeSpace(e.proposed)));
+  }
+  const logBlob = await changesLogBuffer({ rows: out.rows, verification: out.verification, fileName: mEntry.name, baseVersion: mEntry.version, newVersion, lang, blob: true });
+  const log = await logBlob.arrayBuffer();
+  const base = mEntry.name.replace(/\.docx$/i, '').replace(/-nabil-v\d+(-clean)?$/i, '');
+  await addFile(projectId, 'manuscript', { name: `${base}-nabil-v${newVersion}.docx`, data: out.clean });
+  const reviewFileId = uid('file'); const logFileId = uid('file');
+  await db.put('files', { id: reviewFileId, projectId, role: 'output', version: newVersion, name: `${base}-nabil-v${newVersion}-review.docx`, data: out.review });
+  await db.put('files', { id: logFileId, projectId, role: 'output', version: newVersion, name: `${base}-nabil-v${newVersion}-changes-log.docx`, data: log });
+  const fresh = await db.get('runs', runId);
+  fresh.replyPlan.applied = {
+    at: new Date().toISOString(), baseVersion: mEntry.version, newVersion, counts, done,
+    cleanName: `${base}-nabil-v${newVersion}.docx`, reviewName: `${base}-nabil-v${newVersion}-review.docx`, logName: `${base}-nabil-v${newVersion}-changes-log.docx`,
+    reviewFileId, logFileId, verification: out.verification,
+  };
+  await db.put('runs', fresh);
+  return fresh.replyPlan.applied;
 }

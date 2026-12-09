@@ -30,7 +30,8 @@ describe('CSP تسمح بما يطلبه الكود فعلًا', () => {
     }
     // مضيفات ليست نداءات شبكية من الصفحة: معرّفات XML ومراجع نصية
     // payhip.com: رابط تنقّل لصفحة الدفع (target=_blank)، لا نداء fetch — يحرسه اختبار مستقل أدناه
-    const notFetched = new Set(['www.w3.org', 'schemas.openxmlformats.org', 'purl.org', 'doi.org', 'www.anthropic.com', 'payhip.com']);
+    // pubmed.ncbi.nlm.nih.gov: رابط «افتح» للمرجع المرشّح في خطة الرد (target=_blank)، لا نداء fetch
+    const notFetched = new Set(['www.w3.org', 'schemas.openxmlformats.org', 'purl.org', 'doi.org', 'www.anthropic.com', 'payhip.com', 'pubmed.ncbi.nlm.nih.gov']);
     const allowed = connect.split(/\s+/).filter(Boolean);
     const permits = (host) => allowed.some((a) => {
       if (!a.startsWith('https://')) return false;

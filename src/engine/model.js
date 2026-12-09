@@ -19,7 +19,7 @@ export const STATUS = {
 };
 export const PRIORITY = { high: { ar: 'عالية', en: 'High' }, medium: { ar: 'متوسطة', en: 'Medium' }, low: { ar: 'منخفضة', en: 'Low' } };
 export const FOLLOW = { open: { ar: 'مفتوح', en: 'Open' }, done: { ar: 'تم', en: 'Done' }, needs_decision: { ar: 'يحتاج قرارًا', en: 'Needs decision' } };
-export const PATHS = { review: { ar: 'مراجعة المخطوطة', en: 'Manuscript review' }, journal: { ar: 'مطابقة شروط المجلة', en: 'Journal compliance' }, compare: { ar: 'مقارنة النسخ والرد على المحكّمين', en: 'Version comparison & reviewer response' }, package: { ar: 'فحص حزمة التقديم', en: 'Submission package check' } };
+export const PATHS = { review: { ar: 'مراجعة المخطوطة', en: 'Manuscript review' }, journal: { ar: 'مطابقة شروط المجلة', en: 'Journal compliance' }, replyplan: { ar: 'خطة الرد على المحكّمين', en: 'Reviewer reply plan' }, compare: { ar: 'مقارنة النسخ والرد على المحكّمين', en: 'Version comparison & reviewer response' }, package: { ar: 'فحص حزمة التقديم', en: 'Submission package check' } };
 export const METHOD = { programmatic: { ar: 'فحص برمجي', en: 'Programmatic check' }, contextual: { ar: 'تحليل سياقي', en: 'Contextual analysis' }, manual: { ar: 'تحقق يدوي', en: 'Manual verification' } };
 export const OBLIGATION = { mandatory: { ar: 'إلزامي', en: 'Mandatory' }, recommended: { ar: 'موصى به', en: 'Recommended' }, unspecified: { ar: 'غير محدد', en: 'Unspecified' } };
 export const ARTICLE_TYPES = {
