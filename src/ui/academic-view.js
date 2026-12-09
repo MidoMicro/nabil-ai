@@ -9,6 +9,7 @@ import { setSlotConfirm, fetchMe, forgetSlots } from '../net/billing.js';
 import { idToken } from '../net/account.js';
 import { listProjects } from './service.js';
 import { PACKAGES, CHECKOUT_BASE, storeEnabled } from '../net/store-config.js';
+import { openBuyModal } from './buy-modal.js';
 import { runAcademic, demoProvider, proxyProvider, assemble, countWords, disclosureDraft } from '../ai/academic.js';
 
 const SKEY = 'nabil-ai-settings';
@@ -147,7 +148,8 @@ export function installSlotConfirm() {
   }));
 }
 
-export function errorText(e) { const base = A('errors')[e?.code] || e?.message || 'error'; return e?.detail && A('errors')[e?.code] ? `${base} (${e.detail})` : base; }
+// رصيد صفر: نافذة الشراء بدل الخطأ الجاف (0.29.0)؛ النص يبقى للرسالة الصغيرة
+export function errorText(e) { if (e?.code === 'no_credits' || e?.code === 'academic_exhausted') openBuyModal(); const base = A('errors')[e?.code] || e?.message || 'error'; return e?.detail && A('errors')[e?.code] ? `${base} (${e.detail})` : base; }
 
 /** اقتراح لجملة واحدة (يُستخدم في خطة التعديل). */
 export async function suggestForSentence(text) {

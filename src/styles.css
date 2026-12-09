@@ -608,3 +608,16 @@ html[dir="rtl"] .have-cta .ico { transform: scaleX(-1); }
   .ready-row { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
 }
 .pricing-page .home-sec { border-top: 0; padding-top: .4rem; }
+
+/* 0.29.0 نافذة الشراء عند نفاد الرصيد */
+.buy-box { position: relative; max-width: 46rem; }
+.buy-x { position: absolute; top: .7rem; inset-inline-end: .7rem; background: none; border: 0; cursor: pointer; color: var(--muted); padding: .3rem; }
+.buy-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .7rem; margin: .8rem 0; }
+.buy-tile { position: relative; border: 1px solid var(--line); border-radius: 12px; padding: .9rem .8rem; display: grid; gap: .25rem; text-align: center; }
+.buy-tile.best { border: 2px solid var(--navy, #0B2335); }
+.buy-tile .plan-flag { position: absolute; top: -.7rem; inset-inline-end: .7rem; inset-inline-start: auto; left: auto; right: auto; width: auto; }
+html[dir="rtl"] .buy-tile .plan-flag { left: .7rem; } html[dir="ltr"] .buy-tile .plan-flag { right: .7rem; }
+.buy-name { font-weight: 600; color: var(--navy); }
+.buy-price { font: 700 1.6rem/1.2 Inter, sans-serif; color: var(--navy); }
+.buy-tile .btn { margin-top: .4rem; justify-content: center; }
+@media (max-width: 600px) { .buy-tiles { grid-template-columns: minmax(0, 1fr); } .buy-tile { grid-template-columns: 1fr auto; text-align: start; align-items: center; } .buy-tile .btn { grid-column: 1 / -1; } }
