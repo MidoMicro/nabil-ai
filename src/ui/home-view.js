@@ -64,7 +64,7 @@ const S = {
     inclTrial: ['كل فحوص الذكاء الاصطناعي للمشروع', 'تشغيلان', '10 رسائل للمساعد', '60 يومًا من أول استخدام'],
     n1: 'مخطوطة واحدة', nMany: '{n} مخطوطات', n20: '{n} مخطوطة',
     buy: 'اشترِ', signToBuy: 'ادخل لتشتري', buyNote: 'ادفع بنفس إيميل حسابك، فيُضاف الرصيد إليه تلقائيًا. الدفع في صفحة Payhip، ولا نرى بيانات بطاقتك.', termsNote: 'بالشراء توافق على', termsLink: 'الشروط وسياسة الاسترداد',
-    trustTitle: 'ملفاتك لا تغادر جهازك',
+    trustTitle: 'ملفاتك محفوظة في متصفحك',
     trust: [
       'المخطوطة والتقارير محفوظة في متصفحك وحده، لا على خادم.',
       'فحوص الذكاء الاصطناعي ترسل الجزء اللازم من النص فقط، بعد ضغطك وموافقتك.',
@@ -125,7 +125,7 @@ const S = {
     inclTrial: ['All AI checks for the project', '2 runs', '10 assistant messages', '60 days from first use'],
     n1: 'One manuscript', nMany: '{n} manuscripts', n20: '{n} manuscripts',
     buy: 'Buy', signToBuy: 'Sign in to buy', buyNote: 'Pay with the same email as your account and the credits are added to it automatically. Checkout is on Payhip; we never see your card.', termsNote: 'By buying you agree to the', termsLink: 'terms and refund policy',
-    trustTitle: 'Your files never leave your device',
+    trustTitle: 'Your files stay in your browser',
     trust: [
       'The manuscript and reports are kept in your browser only, not on a server.',
       'AI checks send only the part of the text they need, after you click and confirm.',

@@ -24,8 +24,8 @@ import { homeSections, pricingView } from './ui/home-view.js';
 import { fetchMe } from './net/billing.js';
 import { initAccount, onAccountChange, cachedAccount } from './net/account.js';
 
-const APP_VERSION = '0.30.0';
-const GUIDE_KEY = 'nabil-guide-seen';
+const APP_VERSION = '0.30.1';
+const GUIDE_KEY = 'nabil-guide-seen'; // من رآها قبل 0.30.1 لا تظهر له تلقائيًا مرة أخرى
 const app = document.getElementById('app');
 applyDir();
 
@@ -85,10 +85,12 @@ function shell(...content) {
     h('div', { class: 'frame' },
       h('nav', { class: 'rail', 'aria-label': 'services' },
         // 0.29.1: ثلاث مجموعات — الشغل فوق، ثم الحساب، ثم المساعدة؛ «نسخ احتياطي» انتقل إلى الإعدادات
+        // «كيف يعمل» أول أيقونة ومميزة لمن ليس له مشروع بعد؛ وبعدها تعود لمكانها العادي (0.30.1)
+        !ui.hasProjects && h('button', { class: 'rail-btn rail-guide-new', onclick: () => openGuide(), title: t('navGuide'), 'aria-label': t('navGuide') }, icon('map', 22), h('span', {}, t('navGuide'))),
         nav('home', t('navHome'), () => go('#home'), ui.view === 'home' || ui.view === 'project'),
         nav('plus', t('navNew'), () => go('#new'), ui.view === 'new'),
         nav('flask', t('navDemo'), () => createDemo(), false),
-        nav('map', t('navGuide'), () => openGuide(), false),
+        ui.hasProjects && nav('map', t('navGuide'), () => openGuide(), false),
         nav('sparkle', t('navAcademic'), () => go('#academic'), ui.view === 'academic'),
         // 0.30.0: داخل المشروع فقط — أيقونة «ملفات المشروع» تفتح لوحة الملفات المنزلقة
         ui.view === 'project' && h('button', { class: `rail-btn rail-files ${ui.filesOpen ? 'on' : ''}`, onclick: () => { ui.filesOpen = !ui.filesOpen; route(); }, title: t('navFiles'), 'aria-label': t('navFiles'), 'aria-expanded': ui.filesOpen ? 'true' : 'false' },
@@ -121,11 +123,11 @@ function switchLang() {
 }
 
 // ================= الإنفوجراف: خطوات العمل =================
-const STEP_ICONS = ['folderPlus', 'upload', 'split', 'play', 'search', 'report'];
-function openGuide() {
+const STEP_ICONS = ['upload', 'split', 'play', 'report'];
+/** 0.30.1: لا تظهر عند فتح الرابط؛ تظهر مرة واحدة عند أول «مشروع جديد» (context 'new')، ومتاحة دائمًا من «كيف يعمل». */
+function openGuide({ context = 'menu' } = {}) {
   if (document.querySelector('.guide-overlay')) return;
   const steps = t('steps');
-  const dont = h('input', { type: 'checkbox', id: 'guide-dont', checked: lsGet(GUIDE_KEY) === '1', onchange: (e) => lsSet(GUIDE_KEY, e.target.checked ? '1' : '0') });
   const ov = h('div', { class: 'guide-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'guide-title', onclick: (e) => { if (e.target === ov) closeGuide(); } },
     h('div', { class: 'guide' },
       h('button', { class: 'guide-x', onclick: closeGuide, 'aria-label': t('guideClose') }, icon('x', 20)),
@@ -144,11 +146,12 @@ function openGuide() {
         h('p', {}, text),
       ))),
       h('div', { class: 'guide-note' }, icon('shield', 18), h('span', {}, t('guidePrivacy'))),
-      h('div', { class: 'guide-actions' },
-        h('button', { class: 'btn btn-primary', onclick: () => { closeGuide(); go('#new'); } }, t('guideStart')),
-        h('button', { class: 'btn', onclick: () => { closeGuide(); createDemo(); } }, t('guideDemo')),
-        h('label', { class: 'guide-dont' }, dont, t('guideDontShow')),
-      ),
+      context === 'new'
+        ? h('div', { class: 'guide-actions' }, h('button', { class: 'btn btn-primary', onclick: closeGuide }, t('guideGo')))
+        : h('div', { class: 'guide-actions' },
+          h('button', { class: 'btn btn-primary', onclick: () => { closeGuide(); go('#new'); } }, t('guideStart')),
+          h('button', { class: 'btn', onclick: () => { closeGuide(); createDemo(); } }, t('guideDemo')),
+        ),
     ),
   );
   document.body.appendChild(ov);
@@ -238,6 +241,7 @@ async function createDemo() {
 // ================= مشروع جديد =================
 function viewNew() {
   ui.view = 'new';
+  if (lsGet(GUIDE_KEY) == null) setTimeout(() => openGuide({ context: 'new' }), 50);
   const hashPath = (location.hash.match(/[?&]path=(\w+)/) || [])[1];
   const state = { path: PATH_OPTIONS.some((o) => o.id === hashPath) ? hashPath : 'both', manuscript: null, guidelines: null, template: null, comments: null };
   const err = h('div', { class: 'alert alert-err', hidden: true });
@@ -721,6 +725,7 @@ async function route() {
 window.addEventListener('hashchange', (e) => { try { const prev = new URL(e.oldURL).hash || '#home'; if (prev !== '#support') ui.fromHash = prev.startsWith('#p-') ? '#p-…' : prev; } catch { /* */ } ui.keepScroll = false; route(); });
 
 async function render() {
+  try { ui.hasProjects = (await svc.listProjects()).length > 0; } catch { ui.hasProjects = false; }
   // مسارات بسيطة متوافقة مع معاينة Claude: #home ، #new ، #backup ، #p-<id>
   const name = (location.hash || '#home').slice(1).split('?')[0];
   try {
@@ -754,4 +759,4 @@ if (accountsEnabled()) {
 installSlotConfirm();
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.filesOpen && ui.view === 'project') { ui.filesOpen = false; route(); } });
 ui.keepScroll = false;
-route().then(() => { if (lsGet(GUIDE_KEY) == null) openGuide(); });
+route();
